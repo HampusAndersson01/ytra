@@ -16,3 +16,15 @@ test('both workspaces share a stable logo and navigation without redundant page 
  assert.match(building,/<h1 class="sr-only">Building playground<\/h1>/);
  assert.match(materials,/<h1 class="sr-only">Material generator<\/h1>/);
 });
+
+test('both repository links visibly identify GitHub and open safely in a new tab', async () => {
+ for(const name of ['building-playground.html','material-gallery.html']){
+  const html=await readFile(new URL('../examples/'+name,import.meta.url),'utf8');
+  const link=html.match(/<a class="repo-link".*?<\/a>/s)[0];
+  assert.match(link,/href="https:\/\/github\.com\/HampusAndersson01\/ytra"/);
+  assert.match(link,/target="_blank" rel="noopener noreferrer"/);
+  assert.match(link,/aria-label="Repository on GitHub \(opens in a new tab\)"/);
+  assert.match(link,/<svg .*?aria-hidden="true".*?<path /s);
+  assert.match(link,/<span class="repo-label">Repository<\/span>/);
+ }
+});

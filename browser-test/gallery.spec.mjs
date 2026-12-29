@@ -32,12 +32,16 @@ test('header navigation stays in place when switching workspaces',async({page})=
   const layout=()=>page.locator('.wordmark, .app-nav a').evaluateAll(nodes=>nodes.filter(n=>getComputedStyle(n).display!=='none').map(n=>({label:n.textContent, x:n.getBoundingClientRect().x,width:n.getBoundingClientRect().width})));
   await expect(page.locator('.app-header h1')).toHaveCount(0);
   await expect(links.first()).toHaveAttribute('aria-current','page');
+  const github=page.getByRole('link',{name:'Repository on GitHub (opens in a new tab)'});
+  await expect(github.locator('svg')).toBeVisible();
+  await expect(github).toHaveAttribute('href','https://github.com/HampusAndersson01/ytra');
   const before=await layout();
   const logoOffset=await page.locator('.wordmark').evaluate(logo=>{ const a=logo.getBoundingClientRect(),b=logo.closest('header').getBoundingClientRect();return (a.top+a.height/2)-(b.top+b.height/2) });
   expect(logoOffset).toBeGreaterThan(-4);expect(logoOffset).toBeLessThan(-1);
   await page.getByRole('link',{name:'Material generator'}).click();
   await expect(page.locator('.app-header h1')).toHaveCount(0);
   await expect(links.nth(1)).toHaveAttribute('aria-current','page');
+  await expect(github.locator('svg')).toBeVisible();
   expect(await layout()).toEqual(before);
   await expect(page.locator('.app-header')).toBeVisible();
   expect(await page.locator('.app-header').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
