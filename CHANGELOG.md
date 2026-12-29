@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-29
 
 - Individual window and door groups, stable blueprint IDs and raycast-to-opening lookup.
 

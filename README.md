@@ -6,7 +6,7 @@ Ytra is a lightweight TypeScript library for procedural architecture. Given a bu
 
 [Live playground](https://ytra.nmless.xyz/) · [Material generator](https://ytra.nmless.xyz/materials) · [Documentation](#documentation) · [Releases](https://github.com/HampusAndersson01/ytra/releases)
 
-[![CI](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@hampusandersson01/ytra)](https://www.npmjs.com/package/@hampusandersson01/ytra) [MIT License](https://github.com/HampusAndersson01/ytra/blob/main/LICENSE) · **0.1**
+[![CI](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@hampusandersson01/ytra)](https://www.npmjs.com/package/@hampusandersson01/ytra) [MIT License](https://github.com/HampusAndersson01/ytra/blob/main/LICENSE) · **0.2**
 
 ![Ytra building playground showing a two-storey timber house](https://raw.githubusercontent.com/HampusAndersson01/ytra/main/docs/assets/playground.webp)
 

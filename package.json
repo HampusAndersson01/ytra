@@ -1,6 +1,6 @@
 {
   "name": "@hampusandersson01/ytra",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Procedural architecture for the web.",
   "private": false,
   "type": "module",
