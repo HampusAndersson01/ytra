@@ -25,7 +25,13 @@ A standalone, renderer-friendly procedural building generator: pass a compact JS
 
 `createBuilding(recipe, options?)` synchronously returns a building handle with a Three.js Group `group`, resolved `openings`, and `dispose()`. Regenerate by creating the new handle before removing and disposing the previous one; `BuildingMaterialCache` shares immutable materials while handles overlap. `resizeOpeningLayout(previous, next)` adapts explicit layouts. Stable root updates and worker cancellation remain future work. No network dependency in the normal path.
 
-`BuildingRecipeV1` remains backward compatible with the minimal recipe and now supports floor height, condition, named procedural materials, per-surface/per-facade finishes, and explicit window/door styles, dimensions, coordinates, colors, material references and wear overrides. See [blueprint reference](blueprint.md). Runtime validation checks rectangular placement/collisions but does not check building regulations. Common window and door styles now produce distinguishable geometry; arched and bay styles use a rectangular baseline.
+`BuildingRecipeV1` remains backward compatible with the minimal recipe and now supports floor height, condition, named procedural materials, per-surface/per-facade finishes, parametric orthogonal footprints, and explicit window/door styles, dimensions, coordinates, colors, material references and wear overrides. See [blueprint reference](blueprint.md). Runtime validation checks actual façade-local placement/collisions but does not check building regulations. Common window and door styles now produce distinguishable geometry; arched and bay styles use a rectangular baseline.
+
+## Connected footprints
+
+`resolveBuildingFootprint` constructs an oriented exterior polygon and stable, renderer-neutral façade descriptors. Geometry uses each exposed segment directly; the polygon foundation and overhanging roof are triangulated without internal divider faces. A shaped shed roof is a single plane. Crossing gable sections join via the clipped upper envelope of piecewise-linear planes: the emitted cells partition the full roof projection, rather than stacking overlapping roof boxes. Only exposed perimeter edges receive vertical roof sides, fascia or drainage. Material UV coordinates are metres; the perimeter cladding uses a continuous offset around the footprint.
+
+Editing and hit utilities (`openingCoordinatesAtPoint`, `resolveBuildingHit`, immutable add/update/remove operations, and `resizeOpeningLayout`) preserve stable opening IDs and local coordinates. The host owns pointing gestures, dragging, scene placement and persistence. Parametric geometry does not make regulatory, hydraulic or structural suitability conclusions.
 
 ## Browser performance
 

@@ -1,8 +1,10 @@
+import { isFootprintRecipe, listBuildingFacades } from './footprint.js';
+import type { FacadeId, FootprintRecipe } from './footprint.js';
 export type BuildingType = 'house' | 'garage' | 'shed' | 'carport' | 'accessory-dwelling';
 export type RoofType = 'gable' | 'flat' | 'shed';
 export type RoofRotation = 0 | 90 | 180 | 270;
 export type EntranceAccess = 'auto' | 'none' | 'straight' | 'wide' | 'ramp';
-export type Wall = 'front' | 'back' | 'left' | 'right';
+export type Wall = FacadeId;
 export type WindowStyle = 'fixed' | 'casement' | 'double-casement' | 'triple-casement' | 'traditional-cross' | 'georgian' | 'picture' | 'sliding' | 'arched' | 'bay';
 export type DoorStyle = 'single' | 'double' | 'french' | 'sliding' | 'garage-sectional' | 'garage-roller' | 'barn';
 export type MaterialPattern = 'painted-wood' | 'wood-batten' | 'wood-lap' | 'wood-grain' | 'brick' | 'rough-stone' | 'roof-tile' | 'roof-single-pan' | 'roof-flat' | 'roof-standing-seam' | 'roof-slate' | 'plaster' | 'concrete' | 'metal' | 'painted-trim' | 'powder-coat' | 'anodized-metal' | 'plastic' | 'glass' | 'solid';
@@ -65,6 +67,8 @@ export interface BuildingRecipeV1 {
   readonly seed: number;
   readonly width: number;
   readonly depth: number;
+  /** Optional parametric outline; omitted means the legacy rectangular footprint. */
+  readonly footprint?: FootprintRecipe;
   readonly floors: number;
   readonly floorHeight?: number;
   /** Height of exterior foundation above the ground in metres (0 = ground level). */
@@ -84,7 +88,6 @@ export interface BuildingRecipeV1 {
   readonly windowCounts?: Readonly<Partial<Record<Wall, readonly number[]>>>;
 }
 
-const walls = ['front', 'back', 'left', 'right'] as const;
 const patterns = ['painted-wood','wood-batten','wood-lap','wood-grain','brick','rough-stone','roof-tile','roof-single-pan','roof-flat','roof-standing-seam','roof-slate','plaster','concrete','metal','painted-trim','powder-coat','anodized-metal','plastic','glass','solid'] as const;
 const windows = ['fixed', 'casement', 'double-casement', 'triple-casement', 'traditional-cross', 'georgian', 'picture', 'sliding', 'arched', 'bay'] as const;
 const doors = ['single', 'double', 'french', 'sliding', 'garage-sectional', 'garage-roller', 'barn'] as const;
@@ -119,13 +122,24 @@ export function isMaterialRecipe(value: unknown): value is MaterialRecipe {
   return value.seed === undefined || uint(value.seed);
 }
 
-/** Checks recipe shape and rectangular opening placement, not legal/engineering compliance. */
+/** Checks recipe shape and facade-local opening placement, not legal/engineering compliance. */
 export function isBuildingRecipe(value: unknown): value is BuildingRecipeV1 {
   if (!isRecord(value) || value.schemaVersion !== 1) return false;
   if (!oneOf(value.type,['house','garage','shed','carport','accessory-dwelling']) || !uint(value.seed) || !positive(value.width) || !positive(value.depth) || !uint(value.floors) || value.floors === 0 || !isRecord(value.roof)) return false;
   const {type,pitchDegrees,rotationDegrees} = value.roof;
   if(rotationDegrees!==undefined&&(typeof rotationDegrees!=='number'||![0,90,180,270].includes(rotationDegrees)))return false;
   if (type === 'flat' ? pitchDegrees !== 0 : !(oneOf(type,['gable','shed']) && positive(pitchDegrees) && pitchDegrees < 90)) return false;
+  if(value.footprint!==undefined&&!isFootprintRecipe(value.footprint,value.width,value.depth))return false;
+  const footprint=value.footprint as FootprintRecipe|undefined;
+  if(footprint&&footprint.type!=='rectangle'){
+    if(value.type==='carport')return false;
+    if(type==='gable'){
+      const alongDepth=(rotationDegrees??0)===90||(rotationDegrees??0)===270;
+      if(alongDepth!==(footprint.type==='wing'))return false;
+    }
+  }
+  const facades=listBuildingFacades({width:value.width,depth:value.depth,...(footprint?{footprint}:{})});
+  const facadeById=new Map<string,(typeof facades)[number]>(facades.map(f=>[f.id,f]));
   if(value.garageDoors!==undefined&&(!isRecord(value.garageDoors)||!uint(value.garageDoors.count)||value.garageDoors.count>4||!positive(value.garageDoors.width)||value.garageDoors.width>12||!positive(value.garageDoors.height)||value.garageDoors.height>6||(value.garageDoors.style!==undefined&&!oneOf(value.garageDoors.style,['garage-sectional','garage-roller','barn','double']))))return false;
   if(value.foundationHeight!==undefined&&(!nonnegative(value.foundationHeight)||value.foundationHeight>2))return false;
   if(value.entranceAccess!==undefined&&!oneOf(value.entranceAccess,['auto','none','straight','wide','ramp']))return false;
@@ -137,23 +151,24 @@ export function isBuildingRecipe(value: unknown): value is BuildingRecipeV1 {
   if (value.surfaces !== undefined) {
     if (!isRecord(value.surfaces) || !knownKeys(value.surfaces,['walls','roof','foundation','trim','gutters','facades'])) return false;
     for (const key of ['walls','roof','foundation','trim','gutters'] as const) if (value.surfaces[key] !== undefined && !materialRef(value.surfaces[key])) return false;
-    if (value.surfaces.facades !== undefined && (!isRecord(value.surfaces.facades) || !Object.entries(value.surfaces.facades).every(([wall,ref])=>oneOf(wall,walls)&&materialRef(ref)))) return false;
+    if (value.surfaces.facades !== undefined && (!isRecord(value.surfaces.facades) || !Object.entries(value.surfaces.facades).every(([wall,ref])=>facadeById.has(wall)&&materialRef(ref)))) return false;
   }
-  if(value.windowCounts!==undefined&&(!isRecord(value.windowCounts)||!Object.entries(value.windowCounts).every(([wall,counts])=>oneOf(wall,walls)&&Array.isArray(counts)&&counts.length<=(value.floors as number)&&counts.every(c=>uint(c)&&c<=12))))return false;
+  if(value.windowCounts!==undefined&&(!isRecord(value.windowCounts)||!Object.entries(value.windowCounts).every(([wall,counts])=>facadeById.has(wall)&&Array.isArray(counts)&&counts.length<=(value.floors as number)&&counts.every(c=>uint(c)&&c<=12))))return false;
   if (value.openings === undefined) return true;
   if (!Array.isArray(value.openings) || value.openings.length > 512) return false;
   const seen = new Set<string>();
-  const rectangles: Array<{wall: Wall;floor: number;x:number;y:number;right:number;top:number}> = [];
+  const rectangles: Array<{wall: string;floor: number;x:number;y:number;right:number;top:number}> = [];
   for (const o of value.openings) {
-    if (!isRecord(o) || !id(o.id) || seen.has(o.id) || !oneOf(o.wall,walls) || !uint(o.floor) || o.floor >= value.floors || !nonnegative(o.offset) || !nonnegative(o.bottom) || !positive(o.width) || !positive(o.height)) return false;
+    if (!isRecord(o) || !id(o.id) || seen.has(o.id) || (typeof o.wall!=='string'||!facadeById.has(o.wall)) || !uint(o.floor) || o.floor >= value.floors || !nonnegative(o.offset) || !nonnegative(o.bottom) || !positive(o.width) || !positive(o.height)) return false;
     if (o.kind === 'window' ? !oneOf(o.style,windows) : o.kind === 'door' ? !oneOf(o.style,doors) : true) return false;
     const allowed = ['id','kind','style','wall','floor','offset','bottom','width','height','condition','frameColor','trimColor','glassColor','frameMaterial','trimMaterial','glassMaterial',...(o.kind==='door'?['leafColor','leafMaterial']:[])];
     if (!knownKeys(o,allowed) || (o.condition !== undefined && !unit(o.condition))) return false;
     for (const key of ['frameColor','trimColor','glassColor','leafColor']) if (o[key] !== undefined && !hex(o[key])) return false;
     for (const key of ['frameMaterial','trimMaterial','glassMaterial','leafMaterial']) if (o[key] !== undefined && !materialRef(o[key])) return false;
-    const wallWidth = o.wall === 'front' || o.wall === 'back' ? value.width : value.depth;
+    const wallWidth = facadeById.get(o.wall)!.length;
     const right = o.offset+o.width, top=o.bottom+o.height;
     if (right>wallWidth+1e-9 || top>floorHeight+1e-9) return false;
+    if(footprint&&footprint.type!=='rectangle'&&(o.offset<.10-1e-9||right>wallWidth-.10+1e-9))return false;
     for (const other of rectangles) if (other.wall===o.wall && other.floor===o.floor && o.offset<other.right-1e-9 && right>other.x+1e-9 && o.bottom<other.top-1e-9 && top>other.y+1e-9) return false;
     seen.add(o.id); rectangles.push({wall:o.wall,floor:o.floor,x:o.offset,y:o.bottom,right,top});
   }

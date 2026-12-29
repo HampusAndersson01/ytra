@@ -6,7 +6,7 @@ Ytra is a lightweight TypeScript library for procedural architecture. Given a bu
 
 [Live playground](https://ytra.nmless.xyz/) · [Material generator](https://ytra.nmless.xyz/materials) · [Documentation](#documentation) · [Releases](https://github.com/HampusAndersson01/ytra/releases)
 
-[![CI](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@hampusandersson01/ytra)](https://www.npmjs.com/package/@hampusandersson01/ytra) [MIT License](https://github.com/HampusAndersson01/ytra/blob/main/LICENSE) · **0.2**
+[![CI](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@hampusandersson01/ytra)](https://www.npmjs.com/package/@hampusandersson01/ytra) [MIT License](https://github.com/HampusAndersson01/ytra/blob/main/LICENSE)
 
 ![Ytra building playground showing a two-storey timber house](https://raw.githubusercontent.com/HampusAndersson01/ytra/main/docs/assets/playground.webp)
 
@@ -14,7 +14,7 @@ Ytra is a lightweight TypeScript library for procedural architecture. Given a bu
 
 Build configurators, property visualizations or interactive 3D environments without creating a separate model for every building variation. Store a blueprint as JSON, edit its dimensions or materials, and generate the result in your own scene.
 
-- **Geometry:** houses, garages, sheds, carports and accessory dwellings; multiple storeys, gable/shed/flat roofs, foundations, stairs and ramps.
+- **Geometry:** houses, garages, sheds, carports and accessory dwellings; multiple storeys, rectangle/L/U/side-wing outlines, gable/shed/flat roofs, foundations, stairs and ramps.
 - **Openings:** automatic layouts or exact per-window and per-door dimensions, styles and placement. Configurable garage ports and façade layouts.
 - **Materials:** 30 deterministic, seamless procedural presets. Adjustable color, wear, texture scale and seed; eight PBR map channels.
 - **Browser-first:** no remote service, API key, external texture download or server-side rendering. Geometry and texture generation run locally.
@@ -105,6 +105,37 @@ if (selected) {
 
 Look up an opening directly with `building.openingObjects.get(id)`. IDs are scoped to a single building. The helper returns `undefined` for walls, roof, unrelated objects or disposed buildings. To move or resize an opening, update its blueprint by ID and regenerate the building, so the wall hole, frame and attached details stay in sync. Pointer events, highlighting and editing controls belong to the host application.
 
+## Complex footprints and precise editing
+
+Ytra supports connected L- and U-shaped houses and side extensions in addition to rectangles. Overall width and depth remain the same bounding dimensions; the blueprint controls the cutout or wing geometry:
+
+```ts
+const courtyard: BuildingRecipeV1 = {
+  ...recipe,
+  footprint: { type: "u", notchWidth: 4, notchDepth: 3 },
+  roof: { type: "gable", pitchDegrees: 30, rotationDegrees: 0 },
+};
+const courtyardBuilding = createBuilding(courtyard);
+```
+
+Enumerate actual external façades with `listBuildingFacades(recipe)`. Edit exact window and door recipes through `addBuildingOpening`, `updateBuildingOpening` and `removeBuildingOpening`; preserve them across dimension changes with `resizeOpeningLayout`. The [blueprint reference](https://github.com/HampusAndersson01/ytra/blob/main/docs/blueprint.md#parametric-footprints) lists the supported footprint parameters and stable façade IDs. Connected gable valleys follow the natural primary axis of each footprint; shed and flat roofs follow the same outline.
+
+The inverse placement and hit helpers are portable across host Three.js scenes:
+
+```ts
+import { resolveBuildingHit, openingCoordinatesAtPoint } from "@hampusandersson01/ytra";
+
+// Given a Three.js intersection and the corresponding building records:
+const hit = resolveBuildingHit(handles, intersection.object);
+if (hit?.opening && hit.facade) {
+  const local = hit.building.group.worldToLocal(intersection.point.clone());
+  // Use the owning blueprint from your application state.
+  const position = openingCoordinatesAtPoint(blueprint, hit.facade.id,
+    [local.x, local.y, local.z], hit.opening.recipe.floor);
+  // position.offset and position.bottom are exact metres on this façade.
+}
+```
+
 ## Procedural materials
 
 Generate and use materials independently of any building:
@@ -160,9 +191,9 @@ npm run gallery
 
 ## Scope and limitations
 
-Ytra is an early-stage, pre-1.0 library for exterior visualization, not CAD, BIM or construction design. Current footprints are rectangular, arched and bay windows use rectangular approximations, and glazing is opaque. Swedish-inspired visual defaults are not building-regulation checks. It does not generate interiors, structural calculations or permit-ready drawings.
+Ytra is an early-stage, pre-1.0 library for exterior visualization, not CAD, BIM or construction design. The supported parametric footprints are rectangle, L, U and a side wing; open carports remain rectangular. All wings share the same storey elevations. L/U gables require the main ridge along width; side-wing gables require the main ridge along depth. New outlines use continuous PBR-mapped roof shells, without physical tile relief or detailed ridge caps/valley flashing yet. Arched and bay windows use rectangular approximations, and glazing is opaque. Swedish-inspired visual defaults are not building-regulation checks. It does not generate interiors, structural calculations or permit-ready drawings.
 
-Performance depends on the device, building complexity and material resolution. The library uses shared, reference-counted materials and bounded roof tessellation, but physical-device benchmarks and more complex footprints remain future work.
+Performance depends on the device, building complexity and material resolution. The library uses shared, reference-counted materials and bounded roof tessellation, but physical-device benchmarks, arbitrary polygons and further geometric detail remain future work.
 
 ## Development
 

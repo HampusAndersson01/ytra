@@ -283,3 +283,49 @@ test('window layout applies counts to all or selected storeys and preserves mixe
  await page.setViewportSize({width:390,height:844});await expect(picks).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test('parametric outlines update shape controls, roof geometry, facade counts and exact opening placement',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('/');
+ const status=page.locator('#build-status'),parsed=()=>page.locator('#recipe').inputValue().then(JSON.parse),canvas=page.locator('#viewer canvas');
+ await expect(status).toHaveAttribute('data-floors','1');await page.locator('#footprint-type').selectOption('l');await expect(status).toHaveAttribute('data-footprint','l');
+ await expect(page.locator('#notch-width')).toBeVisible();await page.locator('#notch-width').fill('4.3');await expect.poll(async()=>(await parsed()).footprint.notchWidth).toBe(4.3);
+ await page.locator('#fit').click();await canvas.screenshot({path:'test-results/footprint-l-gable.png'});
+ const rearOblique=async()=>{await page.locator('#view-angle').selectOption('back');const r=await canvas.boundingBox();await page.mouse.move(r.x+r.width*.38,r.y+r.height*.30);await page.mouse.down();await page.mouse.move(r.x+r.width*.50,r.y+r.height*.43,{steps:10});await page.mouse.up();await page.waitForTimeout(500);};
+ await rearOblique();await canvas.screenshot({path:'test-results/footprint-l-gable-rear.png'});
+ await page.locator('#footprint-type').selectOption('u');await expect(status).toHaveAttribute('data-footprint','u');
+ await rearOblique();await canvas.screenshot({path:'test-results/footprint-u-gable-rear.png'});
+ await page.locator('#roof-type').selectOption('flat');await expect(status).toHaveAttribute('data-roof','flat');await page.locator('#view-angle').selectOption('top');await canvas.screenshot({path:'test-results/footprint-u-flat.png'});
+ await page.getByRole('tab',{name:'Openings'}).click();await expect(page.locator('#count-courtyard-back')).toBeVisible();await page.locator('#count-courtyard-back').fill('2');await page.locator('#apply-counts').click();
+ await expect.poll(async()=>(await parsed()).openings.filter(o=>o.wall==='courtyard-back'&&o.kind==='window').length).toBe(2);
+ const win=(await parsed()).openings.find(o=>o.wall==='courtyard-back'&&o.kind==='window');await page.locator('#opening-select').selectOption(win.id);
+ await expect(page.locator('#opening-wall')).toHaveValue('courtyard-back');await page.locator('#opening-style').selectOption('fixed');await page.locator('#apply-opening').click();await expect.poll(async()=>(await parsed()).openings.find(o=>o.id===win.id).style).toBe('fixed');
+ await page.getByRole('tab',{name:'Building'}).click();await page.locator('#notch-width').fill('4.6');await expect.poll(async()=>(await parsed()).footprint.notchWidth).toBe(4.6);
+ expect((await parsed()).openings.find(o=>o.id===win.id).width).toBe(win.width);await page.reload();await expect(status).toHaveAttribute('data-footprint','u');
+ await page.locator('#roof-type').selectOption('shed');await expect(status).toHaveAttribute('data-roof','shed');await page.locator('#roof-rotation').selectOption('270');await expect(status).toHaveAttribute('data-rotation','270');await page.locator('#view-angle').selectOption('perspective');await canvas.screenshot({path:'test-results/footprint-u-shed.png'});
+ await page.locator('#footprint-type').selectOption('wing');await expect(status).toHaveAttribute('data-footprint','wing');await expect(page.locator('#wing-offset')).toBeVisible();await expect(page.locator('#garage-title')).toHaveText('Wing garage ports');await page.locator('#garage-count').selectOption('1');await expect.poll(async()=>(await parsed()).openings.filter(o=>o.wall==='wing-front'&&o.kind==='door').length).toBe(1);
+ await page.locator('#roof-type').selectOption('gable');await expect(status).toHaveAttribute('data-roof','gable');expect(Number((await parsed()).roof.rotationDegrees)%180).toBe(90);await canvas.screenshot({path:'test-results/footprint-wing-gable.png'});
+ await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);await expect(page.locator('#footprint-type')).toBeVisible();expect(errors).toEqual([]);
+});
+
+test('canvas raycasts select actual window and door components without treating orbit drags or wall clicks as selections',async({page})=>{
+ await page.setViewportSize({width:1100,height:780});await page.goto('/');
+ const status=page.locator('#build-status'),canvas=page.locator('#viewer canvas'),selection=page.locator('#opening-select');
+ await expect(status).toHaveAttribute('data-floors','1');await page.locator('#floors').selectOption('2');await expect(status).toHaveAttribute('data-floors','2');
+ await page.locator('#view-angle').selectOption('front');await expect(page.locator('#viewer')).toHaveAttribute('data-view','front');
+ const rect=await canvas.boundingBox(),at=(x,y)=>({x:rect.width*x,y:rect.height*y});
+ // Front camera fit at this deterministic viewport: upper-left glass pane,
+ // then the entrance handle/leaf. Click the actual canvas, not UI mock data.
+ await canvas.click({position:at(.278,.47)});await expect(page.getByRole('tab',{name:'Openings'})).toHaveAttribute('aria-selected','true');await expect(selection).toHaveValue('front-1-0');await expect(page.locator('#selection-label')).toContainText('front-1-0');
+ await canvas.click({position:at(.5,.765)});await expect(selection).toHaveValue('entrance');
+ await canvas.click({position:at(.42,.56)});await expect(selection).toHaveValue('entrance');
+ await page.mouse.move(rect.x+rect.width*.70,rect.y+rect.height*.47);await page.mouse.down();await page.mouse.move(rect.x+rect.width*.86,rect.y+rect.height*.40,{steps:8});await page.mouse.up();await expect(selection).toHaveValue('entrance');
+ await page.locator('#fit').click();await canvas.click({position:at(.278,.47)});await expect(selection).toHaveValue('front-1-0');
+ await page.getByRole('tab',{name:'Building'}).click();await page.locator('#width').fill('11');await expect(status).toHaveAttribute('data-width','11');await page.getByRole('tab',{name:'Openings'}).click();await expect(selection).toHaveValue('front-1-0');
+ await page.locator('#window-count-floor').selectOption('1');await page.locator('#count-front').fill('0');await page.locator('#apply-counts').click();await expect(selection).toHaveValue('');await expect(page.locator('#selection-label')).toBeHidden();
+});
+test('touch taps on a generated glass pane select the same opening',async({browser,baseURL})=>{
+ const context=await browser.newContext({hasTouch:true,viewport:{width:1100,height:780},baseURL});
+ try{const page=await context.newPage();await page.goto('/');const status=page.locator('#build-status');await expect(status).toHaveAttribute('data-floors','1');await page.locator('#floors').selectOption('2');await expect(status).toHaveAttribute('data-floors','2');await page.locator('#view-angle').selectOption('front');await expect(page.locator('#viewer')).toHaveAttribute('data-view','front');
+  const rect=await page.locator('#viewer canvas').boundingBox();await page.touchscreen.tap(rect.x+rect.width*.704,rect.y+rect.height*.47);await expect(page.locator('#opening-select')).toHaveValue('front-1-1');
+ }finally{await context.close();}
+});

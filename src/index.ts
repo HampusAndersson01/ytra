@@ -4,3 +4,5 @@ export * from './three-material.js';
 export * from './presets.js';
 
 export * from './building.js';
+
+export * from './footprint.js';

@@ -25,3 +25,11 @@ test('batch counts reject impossible layouts atomically; zero clears and blank k
  assert.deepEqual(edited.openings.filter(o=>o.wall!=='back'),openings.filter(o=>o.wall!=='back'));
  assert.equal(applyWindowCounts(narrow,openings,[0,2],{front:null},'fixed'),null);
 });
+
+test('courtyard count controls target the precise named facade independently',()=>{
+ const shaped={...recipe,footprint:{type:'u',notchWidth:4,notchDepth:3}};
+ const openings=defaultBuildingOpenings(shaped),edited=applyWindowCounts(shaped,openings,[0],{'courtyard-back':2},'fixed');
+ assert.equal(count(edited.openings,'courtyard-back',0),2);
+ assert.deepEqual(edited.openings.filter(o=>o.wall!=='courtyard-back'||o.floor!==0),openings.filter(o=>o.wall!=='courtyard-back'||o.floor!==0));
+ assert.equal(edited.windowCounts['courtyard-back'][0],2);
+});

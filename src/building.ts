@@ -1,7 +1,11 @@
 import { Group, Mesh, BoxGeometry, PlaneGeometry, BufferGeometry, Float32BufferAttribute, MeshStandardMaterial, DoubleSide, Shape, ExtrudeGeometry, TubeGeometry, CurvePath, LineCurve3, QuadraticBezierCurve3, Vector3, CylinderGeometry } from 'three';
 import type { Material, Object3D } from 'three';
 import { isBuildingRecipe, resolveMaterialRecipe } from './recipe.js';
-import type { BuildingRecipeV1, OpeningRecipe, Wall, MaterialRecipe } from './recipe.js';
+import type { BuildingRecipeV1, OpeningRecipe, WindowRecipe, DoorRecipe, Wall, MaterialRecipe } from './recipe.js';
+import { resolveBuildingFootprint, listBuildingFacades, getBuildingFacade, facadePoint, facadeCoordinates, offsetFootprintOutline } from './footprint.js';
+import type { BuildingFacade, FootprintPoint } from './footprint.js';
+import { createFootprintRoofField, pointInFootprint } from './roof-field.js';
+import { footprintPrismGeometry, footprintRoofGeometry, footprintFasciaGeometry } from './footprint-geometry.js';
 import { generateMaterialMaps, createMaterialSurfaceSampler } from './materials.js';
 import { createPbrMaterial } from './three-material.js';
 import type { PbrMaterialHandle } from './three-material.js';
@@ -11,12 +15,37 @@ export interface BuildingOptions { readonly resolution?:number; readonly anisotr
 export interface OpeningObject { readonly recipe:OpeningRecipe; readonly group:Group }
 export interface BuildingHandle {
  readonly group:Group;
+ readonly facades:readonly BuildingFacade[];
  readonly openings:readonly OpeningRecipe[];
  /** Individual window and door groups indexed by blueprint ID (unique within this building). */
  readonly openingObjects:ReadonlyMap<string,OpeningObject>;
  /** Resolve a raycast intersection's object, including any component of a window or door. */
  resolveOpening(object:Object3D):OpeningObject|undefined;
  dispose():void;
+}
+export interface BuildingHit {
+ readonly building:BuildingHandle;
+ readonly opening?:OpeningObject;
+ readonly facade?:BuildingFacade;
+}
+/** Identify the owner of a Three.js raycast hit among building handles. This
+ * uses ancestry, not global state, mesh names or host-specific scene logic. */
+export function resolveBuildingHit(buildings:Iterable<BuildingHandle>,object:Object3D):BuildingHit|undefined{
+ const owners=new Map<Object3D,BuildingHandle>(Array.from(buildings,b=>[b.group,b]));let facadeId:string|undefined;
+ for(let current:Object3D|null=object;current;current=current.parent){
+  if(current.userData.role==='facade')facadeId=current.userData.facadeId as string;
+  const building=owners.get(current);if(!building)continue;
+  const opening=building.resolveOpening(object),facade=building.facades.find(f=>f.id===(opening?.recipe.wall??facadeId));
+  return {building,...(opening?{opening}:{}),...(facade?{facade}:{})};
+ }return undefined;
+}
+/** Convert a building-local XYZ point into precise opening coordinates on a
+ * selected facade. Optionally keep the original storey while moving vertically. */
+export function openingCoordinatesAtPoint(recipe:BuildingRecipeV1,wall:Wall,point:readonly [number,number,number],storey?:number):{offset:number;bottom:number;floor:number;normalOffset:number}{
+ if(!point.every(Number.isFinite))throw new RangeError('Point coordinates must be finite.');
+ const h=recipe.floorHeight??2.7,y=point[1]-(recipe.foundationHeight??.32),floor=storey??Math.floor(y/h);
+ if(!Number.isInteger(floor)||floor<0||floor>=recipe.floors)throw new RangeError('Point is outside the building storeys; provide a valid storey for an exact movement.');
+ return {...facadeCoordinates(getBuildingFacade(recipe,wall),[point[0],point[2]]),floor,bottom:y-floor*h};
 }
 interface CacheEntry { handle:PbrMaterialHandle; refs:number }
 /** Share immutable materials across simultaneous building handles; entries release at zero references. */
@@ -31,13 +60,12 @@ export class BuildingMaterialCache {
   }
   get size():number{return this.entries.size;}
 }
-const walls:readonly Wall[]=['front','back','left','right'];
 const cap=(x:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,x));
 /** Create an exact number of evenly distributed windows on one exterior face/storey,
  * avoiding doors provided by the caller. Throws when the requested count cannot fit.
  */
 export function layoutFacadeWindows(recipe:BuildingRecipeV1,wall:Wall,floor:number,count:number,existingDoors:readonly OpeningRecipe[]=[]):OpeningRecipe[]{
- const length=wall==='front'||wall==='back'?recipe.width:recipe.depth,h=recipe.floorHeight??2.7;
+ const length=getBuildingFacade(recipe,wall).length,h=recipe.floorHeight??2.7;
  if(!Number.isInteger(count)||count<0||count>12||!Number.isInteger(floor)||floor<0||floor>=recipe.floors)throw new RangeError('Invalid window count or storey');
  if(count===0)return [];
  const margin=.15,gap=.18,minWidth=.35;
@@ -61,23 +89,24 @@ export function layoutFacadeWindows(recipe:BuildingRecipeV1,wall:Wall,floor:numb
 }
 /** Centered standard-size garage port layout. No implicit shrinking: invalid
  * lengths or heights fail with an actionable message instead of silent changes. */
-export function garageDoorOpenings(recipe:BuildingRecipeV1):OpeningRecipe[]{
- const h=recipe.floorHeight??2.7,{count,width,height,style}=recipe.garageDoors??{count:1,width:2.5,height:2.125,style:'garage-sectional'};const gap=.30,total=count*width+Math.max(0,count-1)*gap;
+export function garageDoorOpenings(recipe:BuildingRecipeV1,wall:Wall=(recipe.footprint?.type==='wing'&&recipe.type!=='garage'?'wing-front':'front')):OpeningRecipe[]{
+ const length=getBuildingFacade(recipe,wall).length,h=recipe.floorHeight??2.7,{count,width,height,style}=recipe.garageDoors??{count:1,width:2.5,height:2.125,style:'garage-sectional'};const gap=.30,total=count*width+Math.max(0,count-1)*gap;
  if(count===0)return [];
- if(total>recipe.width-.30||height>h-.08)throw new RangeError('Garage doors do not fit the facade or storey height. Increase the building dimensions, reduce count, or choose smaller doors.');
- return Array.from({length:count},(_,i)=>({id:count===1?'entrance':'garage-door-'+(i+1),kind:'door',style:style??'garage-sectional',wall:'front',floor:0,offset:(recipe.width-total)/2+i*(width+gap),bottom:0,width,height}));
+ if(total>length-.30||height>h-.08)throw new RangeError('Garage doors do not fit the facade or storey height. Increase the building dimensions, reduce count, or choose smaller doors.');
+ return Array.from({length:count},(_,i)=>({id:wall==='front'?(count===1?'entrance':'garage-door-'+(i+1)):'wing-garage-door-'+(i+1),kind:'door',style:style??'garage-sectional',wall,floor:0,offset:(length-total)/2+i*(width+gap),bottom:0,width,height}));
 }
 /** A deterministic starter layout. Explicit openings (including empty []) take precedence. */
 export function defaultBuildingOpenings(recipe:BuildingRecipeV1):OpeningRecipe[]{
- const h=recipe.floorHeight??2.7,w=recipe.width,d=recipe.depth,result:OpeningRecipe[]=[];
- for(const wall of walls){
-   const length=wall==='front'||wall==='back'?w:d;
+ const h=recipe.floorHeight??2.7,result:OpeningRecipe[]=[];
+ for(const facade of listBuildingFacades(recipe)){
+   const {id:wall,length}=facade;
    for(let floor=0;floor<recipe.floors;floor++){
      const entrance=wall==='front'&&floor===0&&recipe.type!=='carport';
      if(entrance){
-       if(recipe.type==='garage')result.push(...garageDoorOpenings(recipe));
+       if(recipe.type==='garage')result.push(...garageDoorOpenings(recipe,wall));
        else {const dw=Math.min(1.04,length*.48),dh=Math.min(2.1,h-.14);result.push({id:'entrance',wall,floor,kind:'door',style:'single',offset:(length-dw)/2,bottom:0,width:dw,height:dh});}
      }
+     if(wall==='wing-front'&&recipe.type!=='garage'&&floor===0&&recipe.garageDoors)result.push(...garageDoorOpenings(recipe,wall));
      const count=recipe.windowCounts?.[wall]?.[floor];
      if(count!==undefined){
        result.push(...layoutFacadeWindows(recipe,wall,floor,count,result.filter(o=>o.kind==='door')));
@@ -92,8 +121,7 @@ export function defaultBuildingOpenings(recipe:BuildingRecipeV1):OpeningRecipe[]
      const centers=length>=4.8?[length*.23,length*.77]:entrance?[]:[length*.5];
      for(let i=0;i<centers.length;i++){
        const offset=centers[i]!-ww/2;
-       const door=result.find(o=>o.wall===wall&&o.floor===floor&&o.kind==='door');
-       if(door&&offset<door.offset+door.width+.18&&offset+ww>door.offset-.18)continue;
+       if(result.some(door=>door.wall===wall&&door.floor===floor&&door.kind==='door'&&offset<door.offset+door.width+.18&&offset+ww>door.offset-.18))continue;
        result.push({id:wall+'-'+floor+'-'+i,wall,floor,kind:'window',style:'double-casement',offset,bottom,width:ww,height:wh});
      }
    }
@@ -147,10 +175,13 @@ export function resizeOpeningLayout(previous:BuildingRecipeV1,next:BuildingRecip
    place(clusters.filter(c=>c!==anchor&&c.start>=anchor.end-eps),anchor.end,oldLength,end,newLength);
   }else place(clusters,0,oldLength,0,newLength);
  }
- for(const wall of walls)for(let floor=0;floor<Math.min(previous.floors,next.floors);floor++){
+ const oldFacades=new Map(listBuildingFacades(previous).map(f=>[f.id,f]));
+ const newFacades=new Map(listBuildingFacades(next).map(f=>[f.id,f]));
+ if(result.some(o=>!newFacades.has(o.wall)))throw new RangeError('The next footprint removes a facade with openings. Remove or move those openings before changing its type.');
+ for(const [wall,facade] of newFacades)for(let floor=0;floor<Math.min(previous.floors,next.floors);floor++){
   const indices=result.flatMap((o,i)=>o.wall===wall&&o.floor===floor?[i]:[]);
-  const front=wall==='front'||wall==='back';
-  resizeAxis(indices,'offset','width',front?previous.width:previous.depth,front?next.width:next.depth,true);
+  if(!oldFacades.has(wall)||!indices.length)continue;
+  resizeAxis(indices,'offset','width',oldFacades.get(wall)!.length,facade.length,true);
   resizeAxis(indices,'bottom','height',previous.floorHeight??2.7,next.floorHeight??2.7,false);
  }
  // New storeys receive default windows; an explicitly empty layout stays empty.
@@ -163,6 +194,25 @@ export function resizeOpeningLayout(previous:BuildingRecipeV1,next:BuildingRecip
  if(!isBuildingRecipe({...next,openings:result}))throw new RangeError('Openings do not fit the resized building. Adjust opening sizes or counts.');
  return result;
 }
+/** Immutable, validated transactions for precise opening edits. The host may
+ * display or move an opening via its stable ID without manipulating meshes. */
+export type OpeningPatch = Partial<Omit<WindowRecipe,'id'|'kind'>> | Partial<Omit<DoorRecipe,'id'|'kind'>>;
+function withOpenings(recipe:BuildingRecipeV1,openings:OpeningRecipe[]):BuildingRecipeV1{
+ const next:BuildingRecipeV1={...recipe,openings,...(recipe.windowCounts?{windowCounts:Object.fromEntries(listBuildingFacades(recipe).map(f=>[f.id,Array.from({length:recipe.floors},(_,floor)=>openings.filter(o=>o.kind==='window'&&o.wall===f.id&&o.floor===floor).length)]))}:{})};
+ if(!isBuildingRecipe(next))throw new RangeError('Invalid, overlapping or out-of-bounds opening. No changes were made.');return next;
+}
+export function addBuildingOpening(recipe:BuildingRecipeV1,opening:OpeningRecipe):BuildingRecipeV1{
+ return withOpenings(recipe,[...(recipe.openings??defaultBuildingOpenings(recipe)),{...opening}]);
+}
+export function updateBuildingOpening(recipe:BuildingRecipeV1,id:string,patch:OpeningPatch):BuildingRecipeV1{
+ const openings=recipe.openings??defaultBuildingOpenings(recipe);if(!openings.some(o=>o.id===id))throw new RangeError('Unknown opening '+id);
+ if(Object.hasOwn(patch,'id')||Object.hasOwn(patch,'kind'))throw new RangeError('Opening ID and kind are immutable.');
+ return withOpenings(recipe,openings.map(o=>o.id===id?{...o,...patch,id:o.id,kind:o.kind} as OpeningRecipe:o));
+}
+export function removeBuildingOpening(recipe:BuildingRecipeV1,id:string):BuildingRecipeV1{
+ const openings=recipe.openings??defaultBuildingOpenings(recipe);if(!openings.some(o=>o.id===id))throw new RangeError('Unknown opening '+id);
+ return withOpenings(recipe,openings.filter(o=>o.id!==id));
+}
 function rectGeometry(w:number,h:number,x=0,y=0):PlaneGeometry{
  const g=new PlaneGeometry(w,h);const uv=g.attributes.uv!;
  for(let i=0;i<uv.count;i++)uv.setXY(i,x+uv.getX(i)*w,y+uv.getY(i)*h);
@@ -174,7 +224,7 @@ function metersBox(w:number,h:number,d:number):BoxGeometry{
  for(let k=0;k<6;k++)for(let j=0;j<4;j++){const i=k*4+j;const [u,v]=scales[k]!;uv.setXY(i,uv.getX(i)*u!,uv.getY(i)*v!);}
  return g;
 }
-/** Rectangular exterior only. No interiors or compliance claims. All units metres. */
+/** Procedural exterior shell. No interiors or compliance claims. All units metres. */
 export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={}):BuildingHandle{
  if(!isBuildingRecipe(recipe)||recipe.width<1||recipe.depth<1||recipe.width>70||recipe.depth>70||recipe.floors>8||(recipe.floorHeight??2.7)<1.9||(recipe.floorHeight??2.7)>6||recipe.roof.pitchDegrees>70)throw new RangeError('Invalid or unsupported building dimensions');
  const group=new Group(),cache=options.materialCache??new BuildingMaterialCache(),resolution=options.resolution??128,anisotropy=options.anisotropy??4;
@@ -183,7 +233,11 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
  const h=recipe.floorHeight??2.7, wallTop=foundationHeight+h*recipe.floors,w=recipe.width,d=recipe.depth,angle=recipe.roof.pitchDegrees*Math.PI/180,overhang=.25;
  const rotation=(recipe.roof.rotationDegrees??0)*Math.PI/180,rotated=(recipe.roof.rotationDegrees??0)%180===90;
  const roofWidth=rotated?d:w,roofDepth=rotated?w:d;
+ const footprint=resolveBuildingFootprint(recipe),shaped=footprint.type!=='rectangle';
+ const roofOutline=shaped?offsetFootprintOutline(footprint.outline,overhang):null;
+ const roofField=roofOutline?createFootprintRoofField(recipe,roofOutline,overhang):null;
  const openings=recipe.openings??defaultBuildingOpenings(recipe);
+ if(!isBuildingRecipe({...recipe,openings}))throw new RangeError('Automatic openings overlap or do not fit this footprint.');
  const openingObjects=new Map<string,OpeningObject>();
  const openingGroups=new WeakMap<Object3D,OpeningObject>();
  const resolveOpening=(object:Object3D):OpeningObject|undefined=>{
@@ -195,10 +249,10 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
   }
   return undefined;
  };
- const roofGroup=new Group();roofGroup.name='roof';roofGroup.rotation.y=rotation;group.add(roofGroup);
- const roofExtra=(wall:Wall,offset:number)=>{
-  const x=wall==='front'?offset:wall==='back'?-offset:wall==='left'?-w/2:w/2;
-  const z=wall==='front'?d/2:wall==='back'?-d/2:wall==='left'?offset:-offset;
+ const roofGroup=new Group();roofGroup.name='roof';roofGroup.rotation.y=shaped?0:rotation;group.add(roofGroup);
+ const roofExtra=(facade:BuildingFacade,offset:number)=>{
+  const [x,z]=facadePoint(facade,offset+facade.length/2);
+  if(roofField)return Math.max(0,roofField.heightAt([x,z]));
   const localZ=Math.sin(rotation)*x+Math.cos(rotation)*z,half=roofDepth/2;
   return recipe.roof.type==='flat'?0:Math.max(0,(recipe.roof.type==='gable'?half-Math.abs(localZ):half-localZ)*Math.tan(angle));
  };
@@ -214,19 +268,30 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
  const mesh=(parent:Group|Mesh,geometry:BufferGeometry,material:Material,x:number,y:number,z:number,role:string)=>{geometries.push(geometry);const m=new Mesh(geometry,material);m.position.set(x,y,z);m.userData.role=role;m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;};
  const block=(p:Group,m:Material,x:number,y:number,z:number,bw:number,bh:number,bd:number,role:string)=>mesh(p,metersBox(bw,bh,bd),m,x,y,z,role);
  const plane=(p:Group,m:Material,x:number,y:number,z:number,bw:number,bh:number,role:string,ux=0,uy=0)=>mesh(p,rectGeometry(bw,bh,ux,uy),m,x,y,z,role);
+ const occupied:Array<[number,number,number,number]>=[];
+ if(shaped){
+  const xs=[...new Set(footprint.outline.map(p=>p[0]))].sort((a,b)=>a-b),zs=[...new Set(footprint.outline.map(p=>p[1]))].sort((a,b)=>a-b);
+  for(let i=0;i<xs.length-1;i++)for(let j=0;j<zs.length-1;j++){
+   const x0=xs[i]!,x1=xs[i+1]!,z0=zs[j]!,z1=zs[j+1]!;
+   if(pointInFootprint([(x0+x1)/2,(z0+z1)/2],footprint.outline))occupied.push([x0,x1,z0,z1]);
+  }
+ }
+ const requireAccessClearance=(side:BuildingFacade,offset:number,width:number,depth:number)=>{
+  if(!shaped)return;const corners=[facadePoint(side,offset,.03),facadePoint(side,offset+width,depth+.03)];
+  const x0=Math.min(corners[0]![0],corners[1]![0]),x1=Math.max(corners[0]![0],corners[1]![0]),z0=Math.min(corners[0]![1],corners[1]![1]),z1=Math.max(corners[0]![1],corners[1]![1]);
+  if(occupied.some(([a,b,c,d])=>Math.min(x1,b)-Math.max(x0,a)>1e-7&&Math.min(z1,d)-Math.max(z0,c)>1e-7))throw new RangeError('Entrance access would intersect another wing of the building on '+side.id+'. Move the door or choose no entrance access.');
+ };
  const roofMat=()=>mat(recipe.surfaces?.roof,'roof-double-pan');
  try{
   const foundation=mat(recipe.surfaces?.foundation,'foundation-cast');
-  if(foundationHeight>0)block(group,foundation,0,foundationHeight/2,0,w+.06,foundationHeight,d+.06,'foundation');
+  if(foundationHeight>0){if(shaped)mesh(group,footprintPrismGeometry(offsetFootprintOutline(footprint.outline,.03),0,foundationHeight),foundation,0,0,0,'foundation');else block(group,foundation,0,foundationHeight/2,0,w+.06,foundationHeight,d+.06,'foundation');}
   const fascia=mat(recipe.surfaces?.trim,'window-white-wood');
   const gutter=mat(recipe.surfaces?.gutters,'window-charcoal-aluminum',recipe.surfaces?.gutters?undefined:'#EFEDE7');
-  for(const wall of walls){
-   const len=wall==='front'||wall==='back'?w:d;
-   const facade=new Group();facade.name=wall;
-   if(wall==='front')facade.position.z=d/2;
-   if(wall==='back'){facade.position.z=-d/2;facade.rotation.y=Math.PI;}
-   if(wall==='left'){facade.position.x=-w/2;facade.rotation.y=-Math.PI/2;}
-   if(wall==='right'){facade.position.x=w/2;facade.rotation.y=Math.PI/2;}
+  for(const side of footprint.facades){
+   const {id:wall,length:len,start,end,outward}=side;
+   const facade=new Group();facade.name=wall;facade.userData.role='facade';facade.userData.facadeId=wall;
+   facade.position.set((start[0]+end[0])/2,0,(start[1]+end[1])/2);facade.rotation.y=Math.atan2(outward[0],outward[1]);
+   const wallUv=shaped?side.perimeterOffset:0;
    group.add(facade);
    const wallMat=mat(recipe.surfaces?.facades?.[wall]??recipe.surfaces?.walls,'wall-falu-batten');
    const wo=openings.filter(o=>o.wall===wall);
@@ -240,7 +305,7 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
     for(let i=0;i<xs.length-1;i++)for(let j=0;j<ys.length-1;j++){
       const l=xs[i]!,r=xs[i+1]!,b=ys[j]!,t=ys[j+1]!,cx=(l+r)/2,cy=(b+t)/2;
       if(r-l<1e-8||t-b<1e-8||wo.some(o=>cx>o.offset&&cx<o.offset+o.width&&cy>o.floor*h+o.bottom&&cy<o.floor*h+o.bottom+o.height))continue;
-      plane(facade,wallMat,cx-len/2,foundationHeight+cy,0,r-l,t-b,'wall',l,b);
+      plane(facade,wallMat,cx-len/2,foundationHeight+cy,0,r-l,t-b,'wall',wallUv+l,b);
     }
     for(const o of wo){
       const x=o.offset+o.width/2-len/2,y=foundationHeight+o.floor*h+o.bottom+o.height/2,ow=o.width,oh=o.height;
@@ -314,6 +379,7 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
         const access=recipe.entranceAccess===undefined||recipe.entranceAccess==='auto'?(o.style.startsWith('garage')?'ramp':'straight'):recipe.entranceAccess;
         if(access==='straight'||access==='wide'){
           const n=Math.max(1,Math.ceil(entryHeight/.17)),riser=entryHeight/n,tread=.29,stepWidth=ow+(access==='wide'?.84:.30),landing=access==='wide'?.50:.31;
+          requireAccessClearance(side,o.offset+(ow-stepWidth)/2,stepWidth,landing+tread*(n-1));
           for(let i=0;i<n;i++){
             const top=i===n-1,depth=top?landing:tread,height=riser*(i+1);
             // Adjacent solid treads avoid overlapping coplanar faces.
@@ -322,6 +388,7 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
           }
         }else if(access==='ramp'){
           const width=ow+.28,depth=Math.max(.55,entryHeight*6),left=x-width/2,right=x+width/2,z0=.03,z1=depth+.03;
+          requireAccessClearance(side,o.offset+(ow-width)/2,width,depth);
           const vertices=[left,0,z0,right,0,z0,right,entryHeight,z0,left,entryHeight,z0,left,0,z1,right,0,z1];
           const geo=new BufferGeometry();geo.setAttribute('position',new Float32BufferAttribute(vertices,3));
           geo.setIndex([0,2,1,0,3,2,3,4,5,3,5,2,0,4,3,1,2,5,0,1,5,0,5,4]);
@@ -341,13 +408,28 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
    if(recipe.roof.type!=='flat'){
     // Fill each wall up to the rotated roof's actual underside. The midpoint
     // captures gable peaks without assuming the ridge is always along X.
-    const positions=[-len/2,0,len/2],pos:number[]=[],uv:number[]=[],idx:number[]=[];
-    for(const x of positions){const rise=roofExtra(wall,x);pos.push(x,wallTop,0,x,wallTop+rise,0);uv.push(x+len/2,wallTop-foundationHeight,x+len/2,wallTop+rise-foundationHeight);}
-    for(let i=0;i<2;i++){if(roofExtra(wall,positions[i]!)>1e-8||roofExtra(wall,positions[i+1]!)>1e-8)idx.push(i*2,i*2+2,i*2+3,i*2,i*2+3,i*2+1);}
+    const positions=roofField?roofField.profile(side.start,side.end).map(p=>p.t*len-len/2):[-len/2,0,len/2],pos:number[]=[],uv:number[]=[],idx:number[]=[];
+    for(const x of positions){const rise=roofExtra(side,x);pos.push(x,wallTop,0,x,wallTop+rise,0);uv.push(wallUv+x+len/2,wallTop-foundationHeight,wallUv+x+len/2,wallTop+rise-foundationHeight);}
+    for(let i=0;i<positions.length-1;i++){if(roofExtra(side,positions[i]!)>1e-8||roofExtra(side,positions[i+1]!)>1e-8)idx.push(i*2,i*2+2,i*2+3,i*2,i*2+3,i*2+1);}
     if(idx.length){const geo=new BufferGeometry();geo.setAttribute('position',new Float32BufferAttribute(pos,3));geo.setAttribute('uv',new Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();mesh(facade,geo,wallMat,0,0,0,'gable');}
    }
-   if(recipe.type!=='carport'||wo.length>0)for(const x of [-len/2+.06,len/2-.06]){
-     const top=wallTop+roofExtra(wall,x);block(facade,fascia,x,(top+foundationHeight)/2,.035,.12,top-foundationHeight,.07,'corner-trim');
+   if(!shaped&&(recipe.type!=='carport'||wo.length>0))for(const x of [-len/2+.06,len/2-.06]){
+     const top=wallTop+roofExtra(side,x);block(facade,fascia,x,(top+foundationHeight)/2,.035,.12,top-foundationHeight,.07,'corner-trim');
+   }
+  }
+  if(shaped){
+   // One L-profile corner molding per boundary vertex. Convex corners have
+   // a closed outer cap and concave corners union their two legs into one
+   // section, avoiding overlapping perpendicular trim boards.
+   for(let i=0;i<footprint.outline.length;i++){
+    const p=footprint.outline[i]!,prev=footprint.facades[(i+footprint.facades.length-1)%footprint.facades.length]!,next=footprint.facades[i]!;
+    const tx=(prev.end[0]-prev.start[0])/prev.length,tz=(prev.end[1]-prev.start[1])/prev.length,[nx,nz]=prev.outward;
+    const nextTx=(next.end[0]-next.start[0])/next.length,nextTz=(next.end[1]-next.start[1])/next.length;
+    const convex=nextTx*nx+nextTz*nz<0;
+    const local:FootprintPoint[]=convex?[[-.12,0],[-.12,.07],[.07,.07],[.07,-.12],[0,-.12],[0,0]]:[[-.12,0],[-.12,.07],[-.07,.07],[-.07,.12],[0,.12],[0,0]];
+    const outline=local.map(([u,v]):FootprintPoint=>[p[0]+u*tx+v*nx,p[1]+u*tz+v*nz]);
+    const top=(q:FootprintPoint)=>wallTop+(roofField?.heightAt(q)??0)-.005;
+    mesh(group,footprintPrismGeometry(outline,foundationHeight,top),fascia,0,0,0,'corner-trim');
    }
   }
   // The roof is closed with a material-mapped top and eaves. Gable ridge along X.
@@ -393,6 +475,21 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
    path.add(new LineCurve3(p0,p1));path.add(new QuadraticBezierCurve3(p1,v(elbowY,z),p2));path.add(new LineCurve3(p2,p3));path.add(new QuadraticBezierCurve3(p3,v(.12,wallZ),p4));
    mesh(roofGroup,new TubeGeometry(path,40,.04,12,false),gutter,0,0,0,'downspout');
   }
+  function addPolygonDrainage(parent:Group,length:number,eaveY:number,offsetFromWall:number,pipeX:number){
+   const radius=.065,thickness=.009,z=.08+radius+.006;
+   function profile(inner:boolean){
+    const shape=new Shape();
+    for(let i=0;i<=24;i++){const a=Math.PI+i*Math.PI/24,x=radius*Math.cos(a),y=radius*Math.sin(a);if(i===0)shape.moveTo(x,y);else shape.lineTo(x,y);}
+    if(inner)for(let i=24;i>=0;i--){const a=Math.PI+i*Math.PI/24;shape.lineTo((radius-thickness)*Math.cos(a),(radius-thickness)*Math.sin(a));}shape.closePath();return shape;
+   }
+   function extrude(shape:Shape,span:number){const g=new ExtrudeGeometry(shape,{depth:span,bevelEnabled:false,steps:1});g.translate(0,0,-span/2);g.rotateY(Math.PI/2);return g;}
+   mesh(parent,extrude(profile(true),length),gutter,0,eaveY,z,'gutter');
+   for(const x of [-length/2-thickness/2,length/2+thickness/2])mesh(parent,extrude(profile(false),thickness),gutter,x,eaveY,z,'gutter-cap');
+   const wallZ=.10-offsetFromWall,startY=eaveY-radius+.012,elbowY=Math.max(.55,startY-.34),v=(y:number,zz:number)=>new Vector3(pipeX,y,zz);
+   const path=new CurvePath<Vector3>(),p0=v(startY,z),p1=v(startY-.09,z),p2=v(elbowY,wallZ),p3=v(.29,wallZ),p4=v(.12,wallZ+.19);
+   path.add(new LineCurve3(p0,p1));path.add(new QuadraticBezierCurve3(p1,v(elbowY,z),p2));path.add(new LineCurve3(p2,p3));path.add(new QuadraticBezierCurve3(p3,v(.12,wallZ),p4));
+   mesh(parent,new TubeGeometry(path,40,.04,12,false),gutter,0,0,0,'downspout');
+  }
   // Boards are positioned in the pitched panel's local basis. On gable
   // slopes the side boards are mitered at the vertical ridge plane.
   function pitchedTrim(centerY:number,centerZ:number,rotationX:number,slope:number,eaveSide:number,bargeAtRidge:boolean){
@@ -413,7 +510,34 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
     }
    }
   }
-  if(recipe.roof.type==='flat'){
+  if(roofField&&roofOutline){
+    const bottom=wallTop-.005,thickness=.15;
+    mesh(roofGroup,footprintRoofGeometry(roofOutline,roofField,bottom,thickness),roof,0,0,0,'roof');
+    mesh(roofGroup,footprintFasciaGeometry(roofOutline,offsetFootprintOutline(roofOutline,.08),roofField,bottom-.045,bottom+thickness+.004),fascia,0,0,0,'fascia');
+    if(recipe.roof.type!=='flat')for(let i=0;i<roofOutline.length;i++){
+     const start=roofOutline[i]!,end=roofOutline[(i+1)%roofOutline.length]!,side=footprint.facades[i]!,profile=roofField.profile(start,end);
+     const length=Math.hypot(end[0]-start[0],end[1]-start[1]),dx=(end[0]-start[0])/length,dz=(end[1]-start[1])/length;
+     // A horizontal boundary section is an eave only when its plane drops
+     // toward the exterior, not at a gable end or raised shed edge.
+     const spans:Array<{a:number;b:number;height:number}>=[];
+     for(let j=0;j<profile.length-1;j++){
+      const p=profile[j]!,q=profile[j+1]!,mid:FootprintPoint=[(p.point[0]+q.point[0])/2,(p.point[1]+q.point[1])/2],plane=roofField.planeAt(mid);
+      if(Math.abs(q.height-p.height)>1e-7||plane.a*side.outward[0]+plane.b*side.outward[1]>=-1e-8)continue;
+      const prev=spans.at(-1);if(prev&&Math.abs(prev.b-p.t*length)<1e-7&&Math.abs(prev.height-p.height)<1e-7)prev.b=q.t*length;
+      else spans.push({a:p.t*length,b:q.t*length,height:p.height});
+     }
+     for(const span of spans){
+      const a=span.a+.15,b=span.b-.15;if(b-a<.35)continue;
+      const run=b-a,mid=(a+b)/2,drainGroup=new Group();drainGroup.name='drainage-'+side.id;
+      drainGroup.position.set(start[0]+dx*mid,0,start[1]+dz*mid);drainGroup.rotation.y=Math.atan2(side.outward[0],side.outward[1]);roofGroup.add(drainGroup);
+      const offsetFromWall=(drainGroup.position.x-(side.start[0]+side.end[0])/2)*side.outward[0]+(drainGroup.position.z-(side.start[1]+side.end[1])/2)*side.outward[1];
+      const wallLocalX=(side.start[0]-drainGroup.position.x)*dx+(side.start[1]-drainGroup.position.z)*dz;
+      const pipeMin=Math.max(-run/2+.12,wallLocalX+.18),pipeMax=Math.min(run/2-.12,wallLocalX+side.length-.18);
+      const pipeX=pipeMin<=pipeMax?pipeMin:(pipeMin+pipeMax)/2;
+      addPolygonDrainage(drainGroup,run,bottom+thickness+span.height-.025,offsetFromWall,pipeX);
+     }
+    }
+  }else if(recipe.roof.type==='flat'){
     const depth=roofDepth+2*overhang,t=.08,top=wallTop+.204,bottom=wallTop-.045,mid=(top+bottom)/2;
     block(roofGroup,roof,0,wallTop+.10,0,roofLength,.20,depth,'roof');
     // Front/back boards cover the ends of the side boards. The thickness
@@ -448,6 +572,6 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
     }
     addDrainage(1,run/2+t*Math.cos(angle)+.078*Math.sin(angle),centerY-slope/2*Math.sin(angle)-.025);
   }
-  return {group,openings,openingObjects,resolveOpening,dispose};
+  return {group,facades:footprint.facades,openings,openingObjects,resolveOpening,dispose};
  }catch(error){dispose();throw error;}
 }

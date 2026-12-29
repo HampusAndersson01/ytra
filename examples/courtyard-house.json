@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "type": "house",
+  "seed": 42,
+  "width": 12,
+  "depth": 10,
+  "floors": 1,
+  "foundationHeight": 0.32,
+  "footprint": { "type": "u", "notchWidth": 4, "notchDepth": 4 },
+  "roof": { "type": "gable", "pitchDegrees": 30, "rotationDegrees": 0 },
+  "windowCounts": { "courtyard-back": [2], "courtyard-left": [1], "courtyard-right": [1] }
+}

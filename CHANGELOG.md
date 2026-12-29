@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 — 2026-12-29
+
+- Added connected L, U and side-wing footprints with stable facade IDs, precise openings and continuous foundation/exterior geometry.
+- Added joined gable roofs with valley intersections, flat and shed roofs, trim and external drainage for nonrectangular outlines.
+- Exposed facade descriptors, model-local opening coordinates, immutable opening mutations and multi-building raycast ownership.
+- Playground supports footprint dimensions, per-facade layouts and direct raycast opening selection with transient highlighting.
+- Gables use shape-specific ridge directions; open carports remain rectangular. Nonrectangular roofs do not yet include physical tile relief or detailed ridge caps/valley flashing.
+
 ## 0.2.0 — 2026-12-29
 
 - Individual window and door groups, stable blueprint IDs and raycast-to-opening lookup.
