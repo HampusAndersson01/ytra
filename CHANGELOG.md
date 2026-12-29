@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.1.0-alpha.0 (unreleased)
+## 0.1.0 — 2026-12-29
+
+- First npm registry release under the MIT license.
+- The library retains the blueprint schema and public API of the GitHub alpha.
+- Updated playground with individual and batch opening edits, batch storey window layouts, responsive navigation and material previews.
+- Installation and TypeScript examples in the README use the npm package.
+
+Pre-1.0 release; APIs may change.
+
+## 0.1.0-alpha.0 — 2026-12-29
 
 - Versioned building blueprints, deterministic rectangular geometry and Three.js lifecycle.
 - Five building types, three roof shapes and cardinal orientations.

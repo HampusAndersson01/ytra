@@ -6,9 +6,9 @@ Ytra is a lightweight TypeScript library for procedural architecture. Given a bu
 
 [Live playground](https://ytra.nmless.xyz/) · [Material generator](https://ytra.nmless.xyz/materials) · [Documentation](#documentation) · [Releases](https://github.com/HampusAndersson01/ytra/releases)
 
-[![CI](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml) [MIT License](LICENSE) · **0.1 alpha**
+[![CI](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/ytra)](https://www.npmjs.com/package/ytra) [MIT License](https://github.com/HampusAndersson01/ytra/blob/main/LICENSE) · **0.1**
 
-![Ytra building playground showing a two-storey timber house](docs/assets/playground.webp)
+![Ytra building playground showing a two-storey timber house](https://raw.githubusercontent.com/HampusAndersson01/ytra/main/docs/assets/playground.webp)
 
 ## Why Ytra?
 
@@ -22,10 +22,10 @@ Build configurators, property visualizations or interactive 3D environments with
 
 ## Install
 
-The first alpha is available as an installable package on GitHub Releases. It is not yet on the npm registry.
+Install Ytra and its compatible Three.js peer dependency:
 
 ```sh
-npm install https://github.com/HampusAndersson01/ytra/releases/download/v0.1.0-alpha.0/ytra-0.1.0-alpha.0.tgz three@~0.188.0
+npm install ytra three@~0.188.0
 ```
 
 For TypeScript, also install `@types/three@~0.188.0` as a development dependency. Ytra ships ESM and TypeScript declarations; Node.js 22+ is required for Node consumers and development. Three.js is an external peer dependency.
@@ -81,7 +81,7 @@ const customized: BuildingRecipeV1 = {
 const customizedBuilding = createBuilding(customized);
 ```
 
-For precise placement, specify an `openings` array with each opening's wall, storey, offset, bottom, dimensions and style. Omit the array for an automatic layout; use `[]` for no openings. See the [complete blueprint example](examples/custom-villa.json) and [schema reference](docs/blueprint.md).
+For precise placement, specify an `openings` array with each opening's wall, storey, offset, bottom, dimensions and style. Omit the array for an automatic layout; use `[]` for no openings. See the [complete blueprint example](https://github.com/HampusAndersson01/ytra/blob/main/examples/custom-villa.json) and [schema reference](https://github.com/HampusAndersson01/ytra/blob/main/docs/blueprint.md).
 
 For live editors, `resizeOpeningLayout(previousRecipe, nextRecipe)` preserves opening sizes, IDs and relative positioning when building dimensions change. Reuse a `BuildingMaterialCache` when regenerating and dispose the previous model after creating its replacement, so unchanged GPU textures are retained. The validator rejects invalid dimensions and overlapping or out-of-bounds openings. Use `isBuildingRecipe` before accepting untrusted JSON.
 
@@ -89,7 +89,7 @@ For live editors, `resizeOpeningLayout(previousRecipe, nextRecipe)` preserves op
 
 Generate and use materials independently of any building:
 
-![Ytra material generator previewing a roof tile material and its normal map](docs/assets/materials.webp)
+![Ytra material generator previewing a roof tile material and its normal map](https://raw.githubusercontent.com/HampusAndersson01/ytra/main/docs/assets/materials.webp)
 
 ```ts
 import { createPbrMaterial, generateMaterialMaps, getMaterialPreset } from "ytra";
@@ -109,18 +109,20 @@ const handle = createPbrMaterial(maps, { anisotropy: 4 });
 
 Generated maps: base color, normal, roughness, metalness, ambient occlusion, height, packed ORM and detail normal. The Three.js adapter uses repeat wrapping, mipmaps and configurable anisotropic filtering; ambient occlusion is a local cavity approximation. Opaque glazing simulates reflections without modeling an interior.
 
-Use `listMaterialPresets(category)` and `listMaterialColors(presetId)` to populate your own material picker. Explore the [material catalog](docs/material-catalog.md) for all available presets.
+Use `listMaterialPresets(category)` and `listMaterialColors(presetId)` to populate your own material picker. Explore the [material catalog](https://github.com/HampusAndersson01/ytra/blob/main/docs/material-catalog.md) for all available presets.
 
 ## Interactive playground
 
 | Building editor | Material generator |
 | --- | --- |
 | [Open playground](https://ytra.nmless.xyz/) | [Open material generator](https://ytra.nmless.xyz/materials) |
-| Configure buildings and roof shapes, select and batch-edit openings, assign materials and export JSON. | Adjust presets, color, wear and scale; inspect PBR maps on a plane, sphere or box; export PNGs or transfer a recipe to the editor. |
+| Configure buildings and roof shapes, select and batch-edit openings and storey window layouts, assign materials and export JSON. | Adjust presets, color, wear and scale; inspect PBR maps on a plane, sphere or box; export PNGs or transfer a recipe to the editor. |
 
-The playground is a demonstration of the library, not a required dependency. It also runs locally:
+The playground is a demonstration of the library, not a required dependency. Clone the repository to run it locally:
 
 ```sh
+git clone https://github.com/HampusAndersson01/ytra.git
+cd ytra
 npm ci
 npm run gallery
 # http://localhost:4173/
@@ -130,15 +132,15 @@ npm run gallery
 
 | Guide | Contents |
 | --- | --- |
-| [Blueprint reference](docs/blueprint.md) | Building dimensions, roof orientation, openings and surface assignments |
-| [Materials](docs/materials.md) | Texture generation, map channels, PBR adapter and resource lifecycle |
-| [Material catalog](docs/material-catalog.md) | All 30 presets and their intended use |
-| [Architecture](docs/architecture.md) | Library design and integration boundaries |
-| [Roadmap](docs/roadmap.md) | Current scope and planned improvements |
+| [Blueprint reference](https://github.com/HampusAndersson01/ytra/blob/main/docs/blueprint.md) | Building dimensions, roof orientation, openings and surface assignments |
+| [Materials](https://github.com/HampusAndersson01/ytra/blob/main/docs/materials.md) | Texture generation, map channels, PBR adapter and resource lifecycle |
+| [Material catalog](https://github.com/HampusAndersson01/ytra/blob/main/docs/material-catalog.md) | All 30 presets and their intended use |
+| [Architecture](https://github.com/HampusAndersson01/ytra/blob/main/docs/architecture.md) | Library design and integration boundaries |
+| [Roadmap](https://github.com/HampusAndersson01/ytra/blob/main/docs/roadmap.md) | Current scope and planned improvements |
 
 ## Scope and limitations
 
-Ytra is an early alpha for exterior visualization, not CAD, BIM or construction design. Current footprints are rectangular, arched and bay windows use rectangular approximations, and glazing is opaque. Swedish-inspired visual defaults are not building-regulation checks. It does not generate interiors, structural calculations or permit-ready drawings.
+Ytra is an early-stage, pre-1.0 library for exterior visualization, not CAD, BIM or construction design. Current footprints are rectangular, arched and bay windows use rectangular approximations, and glazing is opaque. Swedish-inspired visual defaults are not building-regulation checks. It does not generate interiors, structural calculations or permit-ready drawings.
 
 Performance depends on the device, building complexity and material resolution. The library uses shared, reference-counted materials and bounded roof tessellation, but physical-device benchmarks and more complex footprints remain future work.
 
@@ -156,4 +158,4 @@ CI runs TypeScript checks, unit tests, installed-package tests on Node.js 22 / 2
 
 ## License
 
-[MIT](LICENSE) © 2026 Hampus Andersson. Three.js is an external MIT-licensed dependency; see [third-party notices](examples/third-party-notices.txt).
+[MIT](https://github.com/HampusAndersson01/ytra/blob/main/LICENSE) © 2026 Hampus Andersson. Three.js is an external MIT-licensed dependency; see [third-party notices](https://github.com/HampusAndersson01/ytra/blob/main/examples/third-party-notices.txt).
