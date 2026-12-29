@@ -6,7 +6,7 @@ Ytra is a lightweight TypeScript library for procedural architecture. Given a bu
 
 [Live playground](https://ytra.nmless.xyz/) · [Material generator](https://ytra.nmless.xyz/materials) · [Documentation](#documentation) · [Releases](https://github.com/HampusAndersson01/ytra/releases)
 
-[![CI](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/ytra)](https://www.npmjs.com/package/ytra) [MIT License](https://github.com/HampusAndersson01/ytra/blob/main/LICENSE) · **0.1**
+[![CI](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HampusAndersson01/ytra/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@hampusandersson01/ytra)](https://www.npmjs.com/package/@hampusandersson01/ytra) [MIT License](https://github.com/HampusAndersson01/ytra/blob/main/LICENSE) · **0.1**
 
 ![Ytra building playground showing a two-storey timber house](https://raw.githubusercontent.com/HampusAndersson01/ytra/main/docs/assets/playground.webp)
 
@@ -25,7 +25,7 @@ Build configurators, property visualizations or interactive 3D environments with
 Install Ytra and its compatible Three.js peer dependency:
 
 ```sh
-npm install ytra three@~0.188.0
+npm install @hampusandersson01/ytra three@~0.188.0
 ```
 
 For TypeScript, also install `@types/three@~0.188.0` as a development dependency. Ytra ships ESM and TypeScript declarations; Node.js 22+ is required for Node consumers and development. Three.js is an external peer dependency.
@@ -36,8 +36,8 @@ Create a building with automatic opening placement and default materials:
 
 ```ts
 import { Scene } from "three";
-import { createBuilding } from "ytra";
-import type { BuildingRecipeV1 } from "ytra";
+import { createBuilding } from "@hampusandersson01/ytra";
+import type { BuildingRecipeV1 } from "@hampusandersson01/ytra";
 
 const scene = new Scene();
 const recipe: BuildingRecipeV1 = {
@@ -63,7 +63,7 @@ When removing the building, call `scene.remove(building.group)` followed by `bui
 Use named procedural materials and override their properties directly:
 
 ```ts
-import { getMaterialPreset } from "ytra";
+import { getMaterialPreset } from "@hampusandersson01/ytra";
 
 const customized: BuildingRecipeV1 = {
   ...recipe,
@@ -92,7 +92,7 @@ Generate and use materials independently of any building:
 ![Ytra material generator previewing a roof tile material and its normal map](https://raw.githubusercontent.com/HampusAndersson01/ytra/main/docs/assets/materials.webp)
 
 ```ts
-import { createPbrMaterial, generateMaterialMaps, getMaterialPreset } from "ytra";
+import { createPbrMaterial, generateMaterialMaps, getMaterialPreset } from "@hampusandersson01/ytra";
 
 const recipe = getMaterialPreset("wall-red-brick", {
   baseColor: "#A75B43",

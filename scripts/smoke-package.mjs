@@ -13,7 +13,7 @@ try{
  run(['pack','--pack-destination',dir,'--json']);
  writeFileSync(join(dir,'package.json'),JSON.stringify({name:'ytra-consumer-smoke',private:true,type:'module'}));
  const specs=packages.map(id=>id+'@'+JSON.parse(readFileSync(resolve(root,'node_modules',id,'package.json'),'utf8')).version);
- const archive=join(dir,readdirSync(dir).find(name=>name.startsWith('ytra-')&&name.endsWith('.tgz')));
+ const archive=join(dir,readdirSync(dir).find(name=>name.startsWith('hampusandersson01-ytra-')&&name.endsWith('.tgz')));
  // CI exercises a clean npm install of the actual registry peer packages.
  // In the restricted local workspace, npm >=11 can pack its installed
  // registry copies offline without invoking their original prepare scripts.
@@ -23,8 +23,8 @@ try{
   run(['install','--offline','--ignore-scripts','--no-audit','--no-fund',...archives],dir);
  }else run(['install','--ignore-scripts','--no-audit','--no-fund',archive,...specs],dir);
  writeFileSync(join(dir,'index.ts'),`import { Scene, Box3 } from 'three';
-import { createBuilding, BuildingMaterialCache, resizeOpeningLayout, isBuildingRecipe } from 'ytra';
-import type { BuildingRecipeV1 } from 'ytra';
+import { createBuilding, BuildingMaterialCache, resizeOpeningLayout, isBuildingRecipe } from '@hampusandersson01/ytra';
+import type { BuildingRecipeV1 } from '@hampusandersson01/ytra';
 const recipe:BuildingRecipeV1={schemaVersion:1,type:'house',seed:42,width:10,depth:8,floors:1,roof:{type:'gable',pitchDegrees:30}};
 if(!isBuildingRecipe(recipe))throw new Error('Recipe validation failed');
 const scene=new Scene(),cache=new BuildingMaterialCache();
