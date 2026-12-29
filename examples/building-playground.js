@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {createBuilding,defaultBuildingOpenings,layoutFacadeWindows,garageDoorOpenings,resizeOpeningLayout,BuildingMaterialCache,getMaterialPreset,listMaterialPresets,isBuildingRecipe,isMaterialRecipe} from '../dist/index.js';
+import {createBuilding,defaultBuildingOpenings,garageDoorOpenings,resizeOpeningLayout,BuildingMaterialCache,getMaterialPreset,listMaterialPresets,isBuildingRecipe,isMaterialRecipe} from '../dist/index.js';
 import { createColorPalette } from './material-palette.js';
 import { applyOpeningBatch } from './opening-batch.js';
+import { facadeNames, summarizeWindowCounts, applyWindowCounts } from './window-counts.js';
 const $=id=>document.getElementById(id);
 const categories=['wall','roof','window','door','glass','foundation'];
 const defaults=['wall-falu-batten','roof-double-pan','window-white-wood','door-painted-green','glass-neutral','foundation-cast'];
@@ -63,40 +64,64 @@ function applyGarage(){
  }catch(e){$('garage-error').textContent=e.message;error.textContent=e.message;}
 }
 
-const facadeNames=['front','back','left','right'];
+const countFloorSelection=new Set([0]);
+let lastCountMode='0';
+function selectedCountFloors(total=current?.floors??1){
+ const mode=$('window-count-floor').value;
+ if(mode==='all')return Array.from({length:total},(_,i)=>i);
+ if(mode==='custom')return [...countFloorSelection].filter(i=>i<total).sort((a,b)=>a-b);
+ return [Math.min(Number(mode||0),total-1)];
+}
 function fillCounts(openings){
- const floor=Number($('window-count-floor').value||0);
- for(const wall of facadeNames)$('count-'+wall).value=openings.filter(o=>o.kind==='window'&&o.wall===wall&&o.floor===floor).length;
+ const floors=selectedCountFloors(),mixedMode=$('window-count-floor').value==='custom'||$('window-count-floor').value==='all';
+ const values=summarizeWindowCounts(openings,floors);
+ for(const wall of facadeNames){
+  const input=$('count-'+wall);input.value=values[wall]??'';input.placeholder=floors.length?'Mixed':'';input.disabled=!floors.length;
+ }
+ $('apply-counts').disabled=!floors.length;
+ $('apply-counts').textContent=floors.length>1?'Apply to '+floors.length+' storeys':'Apply window counts';
+ $('window-count-note').textContent=mixedMode?'Blank fields keep existing counts. Only changed walls and selected storeys are regenerated. Doors are kept.':'Only walls with changed counts are regenerated. Other openings are kept.';
+ $('window-count-error').textContent='';
+}
+function renderCountSelection(total){
+ const root=$('window-count-selection');root.hidden=$('window-count-floor').value!=='custom';
+ root.replaceChildren(...Array.from({length:total},(_,i)=>{
+  const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=countFloorSelection.has(i);label.append(check,'Storey '+(i+1));
+  check.addEventListener('change',()=>{if(check.checked)countFloorSelection.add(i);else countFloorSelection.delete(i);fillCounts(handle?.openings??[]);});return label;
+ }));
+}
+function changeCountMode(){
+ const total=current?.floors??1,mode=$('window-count-floor').value;
+ if(mode==='custom'&&lastCountMode!=='custom'){
+  countFloorSelection.clear();
+  if(lastCountMode==='all')for(let i=0;i<total;i++)countFloorSelection.add(i);
+  else countFloorSelection.add(Math.min(Number(lastCountMode||0),total-1));
+ }
+ lastCountMode=mode;renderCountSelection(total);fillCounts(handle?.openings??[]);
 }
 function refreshCounts(recipe,openings){
- const floor=Number($('window-count-floor').value||0);
- $('window-count-floor').replaceChildren(...Array.from({length:recipe.floors},(_,i)=>new Option('Storey '+(i+1),String(i))));
- $('window-count-floor').value=String(Math.min(floor,recipe.floors-1));fillCounts(openings);
+ const select=$('window-count-floor'),previous=select.value||'0';
+ for(const floor of countFloorSelection)if(floor>=recipe.floors)countFloorSelection.delete(floor);
+ select.replaceChildren(...Array.from({length:recipe.floors},(_,i)=>new Option('Storey '+(i+1),String(i))));
+ if(recipe.floors>1)select.append(new Option('All storeys','all'),new Option('Select storeys…','custom'));
+ select.value=recipe.floors>1&&['all','custom'].includes(previous)?previous:String(Math.min(Number(previous)||0,recipe.floors-1));
+ lastCountMode=select.value;renderCountSelection(recipe.floors);fillCounts(openings);
 }
 function applyCounts(){
  clearTimeout(timer);timer=null;
  try{
   if(!current||!handle)throw new Error('No building selected');
-  const floor=Number($('window-count-floor').value),oldOpenings=handle.openings;
-  const counts=Object.fromEntries(facadeNames.map(wall=>[wall,Array.from({length:current.floors},(_,i)=>oldOpenings.filter(o=>o.kind==='window'&&o.wall===wall&&o.floor===i).length)]));
-  let openings=[...oldOpenings],changed=false;
-  for(const wall of facadeNames){
-   const count=readNumber('count-'+wall,0,12,true);if(count===counts[wall][floor])continue;changed=true;counts[wall][floor]=count;
-   const source=oldOpenings.find(o=>o.kind==='window'&&o.wall===wall&&o.floor===floor)??oldOpenings.find(o=>o.kind==='window');
-   openings=openings.filter(o=>!(o.kind==='window'&&o.wall===wall&&o.floor===floor));
-   const generated=layoutFacadeWindows(current,wall,floor,count,openings.filter(o=>o.kind==='door'));
-   for(const o of generated){
-    const ref=source?.frameMaterial??current.surfaces?.trim,glass=source?.glassMaterial??(current.materials?.glass?'glass':undefined);
-    let id=o.id;while(openings.some(existing=>existing.id===id))id+='-w';
-    openings.push({...o,id,style:$('window-style').value,...(ref?{frameMaterial:ref,trimMaterial:source?.trimMaterial??ref}:{}),...(glass?{glassMaterial:glass}:{}),...(source?.frameColor?{frameColor:source.frameColor}:{}),...(source?.glassColor?{glassColor:source.glassColor}:{})});
-   }
-  }
-  if(!changed)return;
-  const next={...current,windowCounts:counts,openings};
-  if(!isBuildingRecipe(next))throw new Error('Window positions overlap another opening. Reduce counts or adjust the door position.');
-  const oldBase=customBase,previous=customOpenings,oldCounts=configuredCounts;customBase=next;customOpenings=openings;configuredCounts=counts;
+  const mode=$('window-count-floor').value,allowBlank=mode==='all'||mode==='custom',floors=selectedCountFloors();
+  const requested=Object.fromEntries(facadeNames.map(wall=>{
+   const id='count-'+wall,input=$(id);
+   if(input.validity.badInput)throw new Error('Check '+wall+' window count (0–12).');
+   return [wall,allowBlank&&input.value===''?null:readNumber(id,0,12,true)];
+  }));
+  const next=applyWindowCounts(current,handle.openings,floors,requested,$('window-style').value);
+  if(!next){$('window-count-error').textContent='';error.textContent='';return;}
+  const oldBase=customBase,previous=customOpenings,oldCounts=configuredCounts;customBase=next;customOpenings=next.openings;configuredCounts=next.windowCounts;
   try{renderRecipe(next);$('opening-note').textContent='Custom layout. Window counts and opening sizes are retained when resizing.';}catch(e){customBase=oldBase;customOpenings=previous;configuredCounts=oldCounts;throw e;}
- }catch(e){error.textContent=e.message;}
+ }catch(e){$('window-count-error').textContent=e.message;error.textContent=e.message;}
 }
 
 function fillOpeningFields(openings){
@@ -283,7 +308,7 @@ try{
  $('gutter-color').addEventListener('input',()=>{syncGutterColor($('gutter-color').value);queue()});
  for(const id of ['condition','seed'])$(id).addEventListener('input',()=>{for(const c of categories)if(imported[c])imported[c]={...imported[c],...(id==='condition'?{condition:Number($('condition').value)/100}:{seed:Number($('seed').value)})};queue()});
  $('type').addEventListener('change',()=>{batchSelection.clear();customOpenings=null;customBase=null;configuredCounts=null;syncGarageControls({type:$('type').value});$('door-style').value=$('type').value==='garage'?'garage-sectional':'single';fitNext=true;queue()});$('roof-type').addEventListener('change',()=>{$('pitch').disabled=$('roof-type').value==='flat';updateRoofDirection();queue()});
- $('auto-openings').addEventListener('click',()=>{customOpenings=null;customBase=null;$('opening-note').textContent='Automatic layout.';queue()});$('window-count-floor').addEventListener('change',()=>fillCounts(handle?.openings??[]));$('apply-counts').addEventListener('click',applyCounts);$('opening-select').addEventListener('change',()=>{fillOpeningFields(handle?.openings??[]);$('opening-error').textContent='';renderOpeningList();updateSelectionHighlight()});$('apply-opening').addEventListener('click',()=>applyOpening(handle?.openings.find(o=>o.id===$('opening-select').value)?.kind==='window'));$('apply-position').addEventListener('click',()=>applyOpening(true));
+ $('auto-openings').addEventListener('click',()=>{customOpenings=null;customBase=null;$('opening-note').textContent='Automatic layout.';queue()});$('window-count-floor').addEventListener('change',changeCountMode);$('apply-counts').addEventListener('click',applyCounts);$('opening-select').addEventListener('change',()=>{fillOpeningFields(handle?.openings??[]);$('opening-error').textContent='';renderOpeningList();updateSelectionHighlight()});$('apply-opening').addEventListener('click',()=>applyOpening(handle?.openings.find(o=>o.id===$('opening-select').value)?.kind==='window'));$('apply-position').addEventListener('click',()=>applyOpening(true));
  for(const id of ['opening-width','opening-height','opening-style'])$(id).addEventListener('change',()=>{if(handle?.openings.find(o=>o.id===$('opening-select').value)?.kind==='door')applyOpening(false)});
  $('garage-size').addEventListener('change',()=>{const size=garageSizes[$('garage-size').value];if(size){$('garage-width').value=size[0];$('garage-height').value=size[1];applyGarage()}});
  for(const id of ['garage-width','garage-height'])$(id).addEventListener('change',()=>{$('garage-size').value=Object.keys(garageSizes).find(key=>garageSizes[key][0]===Number($('garage-width').value)&&garageSizes[key][1]===Number($('garage-height').value))??'custom';applyGarage()});

@@ -256,3 +256,30 @@ test('Stitch-inspired layout keeps usable controls on desktop, tablet and phone'
   await page.getByRole('tab',{name:'Openings'}).click();await expect(page.locator('#opening-list')).toBeVisible();await page.screenshot({path:'test-results/stitch-'+viewport.width+'.png',fullPage:true});
  }
 });
+test('window layout applies counts to all or selected storeys and preserves mixed blank walls',async({page})=>{
+ await page.goto('/');const status=page.locator('#build-status');await expect(status).toHaveAttribute('data-floors','1');
+ await page.locator('#floors').selectOption('3');await expect(status).toHaveAttribute('data-floors','3');
+ const parsed=()=>page.locator('#recipe').inputValue().then(JSON.parse);
+ const counts=(r,wall)=>Array.from({length:3},(_,floor)=>r.openings.filter(o=>o.kind==='window'&&o.wall===wall&&o.floor===floor).length);
+ await page.getByRole('tab',{name:'Openings'}).click();
+ const scope=page.locator('#window-count-floor'),apply=page.locator('#apply-counts');
+ await scope.selectOption('1');await page.locator('#count-back').fill('0');await apply.click();
+ await expect.poll(async()=>counts(await parsed(),'back')).toEqual([2,0,2]);
+ const before=await parsed();
+ await scope.selectOption('all');await expect(page.locator('#count-back')).toHaveValue('');await expect(page.locator('#count-back')).toHaveAttribute('placeholder','Mixed');
+ await expect(apply).toHaveText('Apply to 3 storeys');
+ await page.locator('#count-front').fill('3');await apply.click();
+ await expect.poll(async()=>counts(await parsed(),'front')).toEqual([3,3,3]);
+ expect(counts(await parsed(),'back')).toEqual([2,0,2]);
+ expect((await parsed()).openings.filter(o=>o.wall!=='front'||o.kind==='door')).toEqual(before.openings.filter(o=>o.wall!=='front'||o.kind==='door'));
+ await scope.selectOption('custom');const picks=page.locator('#window-count-selection');
+ await expect(picks).toBeVisible();await picks.getByRole('checkbox',{name:'Storey 2'}).uncheck();
+ await page.locator('#count-right').fill('1');await apply.click();
+ await expect.poll(async()=>counts(await parsed(),'right')).toEqual([1,2,1]);
+ await expect(picks.getByRole('checkbox',{name:'Storey 2'})).not.toBeChecked();
+ await page.locator('#count-left').fill('13');const snapshot=await parsed();await apply.click();
+ await expect(page.locator('#window-count-error')).toContainText('count left');expect(await parsed()).toEqual(snapshot);
+ await picks.getByRole('checkbox',{name:'Storey 1'}).uncheck();await picks.getByRole('checkbox',{name:'Storey 3'}).uncheck();await expect(apply).toBeDisabled();
+ await page.setViewportSize({width:390,height:844});await expect(picks).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

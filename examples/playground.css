@@ -44,3 +44,5 @@ label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mute
 @media(max-width:600px){#panel-openings{display:flex;flex-direction:column}#panel-openings .individual-opening-section{order:0}#panel-openings .opening-list-section{order:1}#panel-openings .section:first-child{order:2}#panel-openings .section:nth-child(2){order:3}#panel-openings .section:last-child{border-bottom:1px solid var(--line)}}
 
 @media(max-width:360px){.app-nav .repo-link{display:none}}
+
+.storey-selection{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;margin-bottom:8px}.storey-selection label{display:flex;flex-direction:row;align-items:center;gap:6px;margin:0;padding:5px 6px;border:1px solid var(--line);border-radius:4px;background:var(--panel-light);cursor:pointer}.storey-selection input{width:15px;height:15px;min-height:15px;margin:0;accent-color:var(--accent);flex-shrink:0}
