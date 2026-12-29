@@ -329,3 +329,26 @@ test('touch taps on a generated glass pane select the same opening',async({brows
   const rect=await page.locator('#viewer canvas').boundingBox();await page.touchscreen.tap(rect.x+rect.width*.704,rect.y+rect.height*.47);await expect(page.locator('#opening-select')).toHaveValue('front-1-1');
  }finally{await context.close();}
 });
+
+test('importing roof recipes rebuilds legal direction choices without changing valid rotations on edits or reload',async({page})=>{
+ await page.goto('/');const status=page.locator('#build-status'),rotation=page.locator('#roof-rotation'),parsed=()=>page.locator('#recipe').inputValue().then(JSON.parse);
+ await expect(status).toHaveAttribute('data-floors','1');const base={schemaVersion:1,type:'house',seed:42,width:12,depth:10,floors:1};
+ await page.locator('#json-drawer summary').click();
+ const cases=[
+  [{type:'l',notchWidth:4,notchDepth:3},'gable',180],
+  [{type:'l',notchWidth:4,notchDepth:3},'shed',90],
+  [{type:'u',notchWidth:4,notchDepth:3},'gable',180],
+  [{type:'u',notchWidth:4,notchDepth:3},'shed',270],
+  [{type:'wing',wingWidth:4,wingDepth:4,wingOffset:3},'gable',270],
+  [{type:'u',notchWidth:4,notchDepth:3},'gable',0]
+ ];
+ for(const [footprint,type,degrees] of cases){
+  const r={...base,footprint,roof:{type,pitchDegrees:25,rotationDegrees:degrees}};
+  await page.locator('#recipe').fill(JSON.stringify(r));await page.locator('#apply-json').click();
+  await expect(status).toHaveAttribute('data-rotation',String(degrees));await expect(rotation).toHaveValue(String(degrees));
+  await page.locator('#seed').fill('43');await expect.poll(async()=>(await parsed()).seed).toBe(43);
+  expect((await parsed()).roof.rotationDegrees).toBe(degrees);
+ }
+ await page.reload();await expect(rotation).toHaveValue('0');await page.locator('#seed').fill('44');await expect.poll(async()=>(await parsed()).seed).toBe(44);
+ expect((await parsed()).roof.rotationDegrees).toBe(0);
+});

@@ -276,8 +276,8 @@ function applyOpening(explicitPosition=false){
   try{renderRecipe(next);$('opening-note').textContent='Custom layout. Opening sizes are retained when resizing.';$('opening-error').textContent='';}catch(e){customBase=oldBase;customOpenings=oldOpenings;configuredCounts=oldCounts;throw e;}
  }catch(e){error.textContent=e.message;$('opening-error').textContent=e.message;}
 }
-function updateRoofDirection(){
- const select=$('roof-rotation'),type=$('roof-type').value,prior=select.value||'0';
+function updateRoofDirection(desiredRotation){
+ const select=$('roof-rotation'),type=$('roof-type').value,prior=desiredRotation===undefined?(select.value||'0'):String(desiredRotation);
  const labels=type==='shed'?['0° — high at back','90° — high on left','180° — high at front','270° — high on right']:['0° — ridge along width','90° — ridge along depth','180° — ridge along width','270° — ridge along depth'];
  const footprint=$('footprint-type').value,shaped=footprint!=='rectangle',natural=footprint==='wing'?90:0;
  const options=labels.map((label,i)=>new Option(label,String(i*90))).filter(o=>type!=='gable'||!shaped||Number(o.value)%180===natural);
@@ -349,7 +349,7 @@ function syncGutterColor(color='#efede7'){
 function syncControls(r){
  syncGutterColor(r.materials?.[r.surfaces?.gutters]?.baseColor);
  $('type').value=r.type;syncFootprintControls(r);syncGarageControls(r);$('width').value=r.width;$('depth').value=r.depth;$('floors').value=String(r.floors);if(!$('floors').value){$('floors').append(new Option(String(r.floors),String(r.floors)));$('floors').value=String(r.floors);}
- $('floor-height').value=r.floorHeight??2.7;$('foundation-height').value=r.foundationHeight??.32;$('entrance-access').value=r.entranceAccess??'auto';$('roof-type').value=r.roof.type;$('pitch').value=r.roof.pitchDegrees||32;$('pitch').disabled=r.roof.type==='flat';$('roof-rotation').value=String(r.roof.rotationDegrees??0);updateRoofDirection();$('condition').value=Math.round((r.condition??1)*100);$('seed').value=r.seed;
+ $('floor-height').value=r.floorHeight??2.7;$('foundation-height').value=r.foundationHeight??.32;$('entrance-access').value=r.entranceAccess??'auto';$('roof-type').value=r.roof.type;$('pitch').value=r.roof.pitchDegrees||32;$('pitch').disabled=r.roof.type==='flat';updateRoofDirection(r.roof.rotationDegrees??0);$('condition').value=Math.round((r.condition??1)*100);$('seed').value=r.seed;
  for(const c of categories){
    let id=surfaceIds[c]?r.surfaces?.[surfaceIds[c]]:c==='glass'?r.openings?.find(o=>o.glassMaterial)?.glassMaterial:r.openings?.find(o=>o.kind==='door'&&o.leafMaterial)?.leafMaterial;
    const m=r.materials?.[id];if(!m)continue;const match=listMaterialPresets(c).find(p=>p.recipe.pattern===m.pattern);if(match){selected[c]=match.id;$(c+'-preset').value=match.id;}$(c+'-color').value=m.baseColor;imported[c]=m;palettes[c].setPreset(selected[c]);
@@ -363,7 +363,7 @@ function applyJSON(){
 }
 function download(name,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 function reset(){
- batchSelection.clear();syncGutterColor();activateInspector($('tab-building'));$('view-angle').value='perspective';customOpenings=null;customBase=null;configuredCounts=null;$('type').value='house';syncFootprintControls({});syncGarageControls({type:'house'});$('width').value=10;$('depth').value=8;$('floors').value='1';$('floor-height').value=2.7;$('foundation-height').value=.32;$('entrance-access').value='auto';$('roof-type').value='gable';$('pitch').value=32;$('pitch').disabled=false;$('roof-rotation').value='0';updateRoofDirection();$('condition').value=95;$('seed').value=42;$('window-style').value='double-casement';$('door-style').value='single';
+ batchSelection.clear();syncGutterColor();activateInspector($('tab-building'));$('view-angle').value='perspective';customOpenings=null;customBase=null;configuredCounts=null;$('type').value='house';syncFootprintControls({});syncGarageControls({type:'house'});$('width').value=10;$('depth').value=8;$('floors').value='1';$('floor-height').value=2.7;$('foundation-height').value=.32;$('entrance-access').value='auto';$('roof-type').value='gable';$('pitch').value=32;$('pitch').disabled=false;updateRoofDirection(0);$('condition').value=95;$('seed').value=42;$('window-style').value='double-casement';$('door-style').value='single';
  for(let i=0;i<categories.length;i++){const c=categories[i];delete imported[c];selected[c]=defaults[i];$(c+'-preset').value=defaults[i];$(c+'-color').value=getMaterialPreset(defaults[i]).baseColor;palettes[c].setPreset(selected[c]);}
  $('opening-note').textContent='Automatic layout. Use JSON for exact positions and sizes.';fitNext=true;queue();
 }
