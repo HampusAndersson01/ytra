@@ -13,7 +13,7 @@ try {
  const scene=new THREE.Scene();const camera=new THREE.PerspectiveCamera(42,1,.05,30);camera.position.set(1.9,1.2,3.8);
  const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.target.set(0,0,0);controls.minDistance=1.1;controls.maxDistance=8;
  scene.add(new THREE.HemisphereLight(0xefefff,0x69716a,2.1));const sun=new THREE.DirectionalLight(0xffe6ca,3.0);sun.position.set(-4,5,5);scene.add(sun);
- let sample,handle,timer,generated,palette,dirty=true;controls.addEventListener('change',()=>{dirty=true});
+ let sample,handle,timer,generated,palette,previewShape,dirty=true;controls.addEventListener('change',()=>{dirty=true});
  const resize=()=>{const {width,height}=viewport.getBoundingClientRect();renderer.setSize(width,height,false);camera.aspect=width/Math.max(1,height);camera.updateProjectionMatrix();dirty=true;};new ResizeObserver(resize).observe(viewport);resize();
  function rebuild(){
   clearTimeout(timer);timer=null;
@@ -26,7 +26,7 @@ try {
    const next=createPbrMaterial(maps,{anisotropy:Math.max(1,Math.min(16,renderer.capabilities.getMaxAnisotropy())),displacement:byId('displacement').checked});
    const shape=byId('preview-shape').value,w=shape==='sphere'?Math.PI*1.8:shape==='box'?1.5:2.2,h=shape==='sphere'?Math.PI*.9:shape==='box'?1.5:1.65;const geometry=shape==='sphere'?new THREE.SphereGeometry(.9,128,64):shape==='box'?new THREE.BoxGeometry(1.5,1.5,1.5,48,48,48):new THREE.PlaneGeometry(w,h,160,120);const uv=geometry.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*w,uv.getY(i)*h);uv.needsUpdate=true;
    if(sample){scene.remove(sample);sample.geometry.dispose();handle.dispose()}
-   handle=next;sample=new THREE.Mesh(geometry,next.material);scene.add(sample);dirty=true;
+   handle=next;sample=new THREE.Mesh(geometry,next.material);scene.add(sample);previewShape=shape;dirty=true;
    generated={recipe,maps,id,category:byId("category").value};byId("material-json").value=JSON.stringify(recipe,null,2);status.dataset.preset=id;status.dataset.condition=String(cond);
    status.textContent=`${maps.width} × ${maps.height} • ${Math.round(performance.now()-start)} ms CPU setup • ${recipe.pattern==='glass'?'opaque reflection':'tiled material'}`;
    byId('material-validation').classList.remove('invalid');byId('material-validation').textContent='Valid · 8 maps';drawMap();
@@ -45,6 +45,6 @@ try {
  byId('map-channel').addEventListener('change',drawMap);
  function downloadMap(){flushPending();if(!generated)return;const channel=byId('map-channel').value,m=generated.maps,c=document.createElement('canvas');c.width=m.width;c.height=m.height;c.getContext('2d').putImageData(mapPixels(m,channel),0,0);c.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=generated.id+'-'+channel+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)},'image/png');}
  byId('download-texture').addEventListener('click',downloadMap);byId('toolbar-export-material').addEventListener('click',downloadMap);
- chooseCategory();renderer.setAnimationLoop(()=>{const moved=controls.update();if(dirty||moved){renderer.render(scene,camera);dirty=false}});
+ chooseCategory();renderer.setAnimationLoop(()=>{const moved=controls.update();if(dirty||moved){renderer.render(scene,camera);status.dataset.previewShape=previewShape;dirty=false}});
  window.addEventListener('pagehide',()=>{clearTimeout(timer);renderer.setAnimationLoop(null);controls.dispose();sample?.geometry.dispose();handle?.dispose();renderer.dispose()},{once:true});
 }catch(error){status.textContent=`Unable to start WebGL: ${error.message}`;throw error}

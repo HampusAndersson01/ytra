@@ -68,7 +68,7 @@ test('material generator swatches update exported recipe and transfer to the bui
 });
 test('weathering visibly changes color in the real renderer and exports condition',async({page})=>{
  await page.goto('/materials');await page.locator('#category').selectOption('wall');await page.locator('#preset').selectOption('wall-falu-batten');await expect(page.locator('#status')).toHaveAttribute('data-preset','wall-falu-batten');
- const canvas=page.locator('canvas');await canvas.screenshot({path:'test-results/wall-fresh.png'});
+ const canvas=page.locator('#viewport canvas');await canvas.screenshot({path:'test-results/wall-fresh.png'});
  await page.locator('#condition').press('Home');await expect(page.locator('#status')).toHaveAttribute('data-condition','0');
  await canvas.screenshot({path:'test-results/wall-faded.png'});
  expect(JSON.parse(await page.locator('#material-json').inputValue()).condition).toBe(0);
