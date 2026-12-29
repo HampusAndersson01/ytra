@@ -114,7 +114,20 @@ export function defaultBuildingOpenings(recipe:BuildingRecipeV1):OpeningRecipe[]
      }
      if(recipe.type==='carport')continue;
      if(recipe.type==='garage'||recipe.type==='shed'){
-       if(wall!=='front'&&length>=2.3&&floor===0)result.push({id:wall+'-window',wall,floor,kind:'window',style:'fixed',width:.8,height:Math.min(.65,h*.35),offset:(length-.8)/2,bottom:h*.48});
+       if(wall!=='front'&&length>=2.3&&floor===0){
+        // Keep the customary centered fixed window on an unoccupied wall.
+        // On walls with garage ports find a legal gap beside the ports, or
+        // omit this optional default rather than overlap or shrink it.
+        const width=.8,margin=.18,centered=(length-width)/2;
+        const doors=result.filter(o=>o.kind==='door'&&o.wall===wall&&o.floor===floor).sort((a,b)=>a.offset-b.offset);
+        const spans:Array<[number,number]>=[];let cursor=margin;
+        for(const door of doors){spans.push([cursor,door.offset-margin]);cursor=Math.max(cursor,door.offset+door.width+margin);}
+        spans.push([cursor,length-margin]);
+        const candidates=spans.filter(([left,right])=>right-left>=width-1e-9)
+          .map(([left,right])=>Math.max(left,Math.min(centered,right-width)))
+          .sort((a,b)=>Math.abs(a-centered)-Math.abs(b-centered)||a-b);
+        if(candidates.length)result.push({id:wall+'-window',wall,floor,kind:'window',style:'fixed',width,height:Math.min(.65,h*.35),offset:candidates[0]!,bottom:h*.48});
+       }
        continue;
      }
      const ww=Math.min(1.2,length*.22),wh=Math.min(1.5,h*.56),bottom=Math.min(.9,h-wh-.30);

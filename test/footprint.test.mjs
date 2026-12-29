@@ -87,3 +87,25 @@ test('gable patches cover the whole expanded footprint exactly once and join con
   b.dispose();
  }
 });
+
+test('automatic garage and shed fixed windows never overlap wing or front garage ports',()=>{
+ const smallWing={...base,type:'shed',footprint:{type:'wing',wingWidth:4,wingDepth:4,wingOffset:3},garageDoors:{count:1,width:2.5,height:2.125}};
+ // There is insufficient space beside a centered standard garage port.
+ const narrow=defaultBuildingOpenings(smallWing);
+ assert.ok(isBuildingRecipe({...smallWing,openings:narrow}));
+ assert.equal(narrow.filter(o=>o.wall==='wing-front'&&o.kind==='door').length,1);
+ assert.equal(narrow.filter(o=>o.wall==='wing-front'&&o.kind==='window').length,0);
+ const wider={...smallWing,width:14,footprint:{...smallWing.footprint,wingWidth:6}};
+ const wide=defaultBuildingOpenings(wider),fixed=wide.find(o=>o.wall==='wing-front'&&o.kind==='window'),port=wide.find(o=>o.wall==='wing-front'&&o.kind==='door');
+ assert.ok(fixed);assert.equal(fixed.width,.8);assert.equal(fixed.style,'fixed');
+ assert.ok(fixed.offset+fixed.width<=port.offset-.18+1e-8||fixed.offset>=port.offset+port.width+.18-1e-8);
+ assert.ok(isBuildingRecipe({...wider,openings:wide}));
+ for(const type of ['house','garage','shed','accessory-dwelling'])for(const footprint of [undefined,...variants.map(v=>v.footprint)]){
+  const r={...base,type,footprint,garageDoors:{count:1,width:2.5,height:2.125}};
+  const openings=defaultBuildingOpenings(r);
+  assert.ok(isBuildingRecipe({...r,openings}),type+' '+(footprint?.type??'rectangle'));
+  const model=createBuilding(r,{resolution:16});model.dispose();
+ }
+ const centered=defaultBuildingOpenings({...smallWing,garageDoors:{...smallWing.garageDoors,count:0}}).find(o=>o.wall==='wing-front'&&o.kind==='window');
+ assert.equal(centered.offset,1.6);
+});
