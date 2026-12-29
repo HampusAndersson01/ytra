@@ -131,9 +131,9 @@ The eight generated channels include base color, normal, roughness, metalness, a
 
 ## Playground
 
-The [building playground](https://ytra.nmless.xyz/) is a live demonstration of the library, not a required dependency. It lets you configure a building, inspect it from several angles, select an individual window and edit its exact wall, storey, position and dimensions, and copy or export the JSON blueprint.
+The [building playground](https://ytra.nmless.xyz/) is a live demonstration of the library, not a required dependency. It lets you configure a building, inspect it from several angles, select an individual window and edit its exact wall, storey, position and dimensions, or batch-edit selected openings, and copy or export the JSON blueprint.
 
-The [material generator](https://ytra.nmless.xyz/materials) previews all material presets, generates PBR maps for PNG export, and transfers the exact material recipe to the building editor.
+The [material generator](https://ytra.nmless.xyz/materials) previews all material presets, generates PBR maps for PNG export, offers plane/sphere/box previews and physical tiling and PBR controls, and transfers the exact material recipe to the building editor.
 
 Run either locally:
 

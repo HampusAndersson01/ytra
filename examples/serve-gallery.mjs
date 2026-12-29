@@ -4,7 +4,7 @@ import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const safePrefixes=['dist/','node_modules/three/build/','node_modules/three/examples/jsm/'];
-const allowed=new Set(['examples/material-gallery.html','examples/material-gallery.js','examples/building-playground.html','examples/building-playground.js','examples/material-palette.js','examples/playground.css','examples/third-party-notices.txt']);
+const allowed=new Set(['examples/material-gallery.html','examples/material-gallery.js','examples/building-playground.html','examples/building-playground.js','examples/material-palette.js','examples/opening-batch.js','examples/playground.css','examples/third-party-notices.txt']);
 const types={'.txt':'text/plain; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8'};
 const port=Number(process.env.YTRA_GALLERY_PORT??4173);
 if(!Number.isInteger(port)||port<1024||port>65535)throw new RangeError('Invalid gallery port');

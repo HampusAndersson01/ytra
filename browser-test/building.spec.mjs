@@ -230,3 +230,29 @@ test('individual window moves between façades and storeys with exact numeric di
  await page.locator('#opening-offset').fill(String(existing.offset));await page.locator('#opening-bottom').fill(String(existing.bottom));await page.locator('#apply-opening').click();
  await expect(page.locator('#opening-error')).toContainText('overlaps');expect((await parsed()).openings.find(o=>o.id===win.id)).toEqual(moved);
 });
+
+test('batch selection updates only selected windows and rejects invalid combined placements atomically',async({page})=>{
+ await page.goto('/');const status=page.locator('#build-status'),parsed=()=>page.locator('#recipe').inputValue().then(JSON.parse);
+ await expect(status).toHaveAttribute('data-floors','1');const before=await parsed(),chosen=before.openings.filter(o=>o.kind==='window'&&o.wall==='front');
+ expect(chosen.length).toBe(2);
+ await page.getByRole('tab',{name:'Openings'}).click();await page.locator('#opening-filter').selectOption('window');
+ for(const o of chosen)await page.getByRole('checkbox',{name:'Select '+o.id+' for batch edit',exact:true}).check();
+ await expect(page.locator('#batch-selected-count')).toHaveText('2 selected');await expect(page.locator('#batch-width')).toBeVisible();
+ await page.locator('#batch-width').fill('1.111');await page.locator('#batch-height').fill('1.222');await page.locator('#batch-style').selectOption('triple-casement');
+ await page.locator('#batch-offset').fill('.1');await page.locator('#apply-batch').click();
+ await expect.poll(async()=>(await parsed()).openings.filter(o=>chosen.some(c=>c.id===o.id)).every(o=>o.width===1.111&&o.height===1.222&&o.style==='triple-casement')).toBe(true);
+ const after=await parsed();for(const o of chosen){const updated=after.openings.find(x=>x.id===o.id);expect(updated.offset+updated.width/2).toBeCloseTo(o.offset+o.width/2+.1,6);}
+ expect(after.openings.filter(o=>!chosen.some(c=>c.id===o.id))).toEqual(before.openings.filter(o=>!chosen.some(c=>c.id===o.id)));
+ await expect(page.locator('#selection-label')).toContainText('2 openings selected');
+ await page.locator('#batch-width').fill('9');await page.locator('#apply-batch').click();await expect(page.locator('#batch-error')).toContainText('No openings were changed');expect((await parsed()).openings).toEqual(after.openings);
+ await page.locator('#clear-openings').click();await expect(page.locator('#batch-selected-count')).toHaveText('0 selected');await expect(page.locator('#batch-editor')).not.toBeVisible();
+});
+test('Stitch-inspired layout keeps usable controls on desktop, tablet and phone',async({page})=>{
+ await page.setViewportSize({width:1920,height:1080});await page.goto('/');await expect(page.locator('#validation-status')).toContainText('Valid');
+ await page.getByRole('tab',{name:'Openings'}).click();await expect(page.locator('#opening-list')).toBeVisible();await page.screenshot({path:'test-results/stitch-desktop.png',fullPage:true});
+ for(const viewport of [{width:768,height:1024},{width:390,height:884}]){
+  await page.setViewportSize(viewport);const canvas=await page.locator('#viewer canvas').boundingBox();expect(canvas.height).toBeGreaterThan(180);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+  await page.getByRole('tab',{name:'Openings'}).click();await expect(page.locator('#opening-list')).toBeVisible();await page.screenshot({path:'test-results/stitch-'+viewport.width+'.png',fullPage:true});
+ }
+});

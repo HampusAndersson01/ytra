@@ -10,3 +10,14 @@ test('renders curved roof material and opaque glass, updates color and condition
  const glass=await canvas.screenshot({path:'test-results/glass-opaque.png'});expect(glass.length).toBeGreaterThan(3000);expect(glass.equals(roof)).toBe(false);
  expect(errors).toEqual([]);
 });
+
+test('material workbench tabs, texture map preview and physical parameters remain functional',async({page})=>{
+ await page.goto('/materials');const status=page.locator('#status');await expect(status).toContainText('tiled material');
+ await page.locator('#roughness').fill('.42');const parsed=()=>page.locator('#material-json').inputValue().then(JSON.parse);
+ await expect.poll(async()=>(await parsed()).roughness).toBe(.42);
+ await page.getByRole('tab',{name:'Tiling'}).click();await page.locator('#tile-width').fill('1.5');await expect.poll(async()=>(await parsed()).tileSize[0]).toBe(1.5);
+ await page.getByRole('tab',{name:'Maps'}).click();await page.locator('#map-channel').selectOption('normal');await expect(page.locator('#map-preview')).toBeVisible();
+ expect(await page.locator('#map-preview').evaluate(c=>c.width)).toBeGreaterThan(0);
+ await page.locator('#preview-shape').selectOption('sphere');await expect(page.locator('#viewport canvas')).toBeVisible();
+ await page.screenshot({path:'test-results/stitch-materials.png',fullPage:true});
+});

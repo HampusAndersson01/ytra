@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {createBuilding,defaultBuildingOpenings,layoutFacadeWindows,garageDoorOpenings,resizeOpeningLayout,BuildingMaterialCache,getMaterialPreset,listMaterialPresets,isBuildingRecipe,isMaterialRecipe} from '../dist/index.js';
 import { createColorPalette } from './material-palette.js';
+import { applyOpeningBatch } from './opening-batch.js';
 const $=id=>document.getElementById(id);
 const categories=['wall','roof','window','door','glass','foundation'];
 const defaults=['wall-falu-batten','roof-double-pan','window-white-wood','door-painted-green','glass-neutral','foundation-cast'];
@@ -11,7 +12,7 @@ const selected={};const imported={};const palettes={};
 const inspectorTabs=[...document.querySelectorAll('[role=tab]')];
 function activateInspector(tab,focus=false){
  for(const item of inspectorTabs){const active=item===tab;item.setAttribute('aria-selected',String(active));item.tabIndex=active?0:-1;document.getElementById(item.getAttribute('aria-controls')).hidden=!active;}
- document.querySelector('.inspector-scroll').scrollTop=0;if(focus)tab.focus();
+ document.querySelector('.inspector-scroll').scrollTop=0;if(focus)tab.focus();updateSelectionHighlight();
 }
 for(const [i,tab] of inspectorTabs.entries()){
  tab.addEventListener('click',()=>activateInspector(tab));
@@ -28,7 +29,7 @@ for(let i=0;i<categories.length;i++){
  color.addEventListener('input',queue);
 }
 const viewport=$('viewer'),status=$('build-status'),error=$('error'),editor=$('recipe');
-const cache=new BuildingMaterialCache();let current,handle,timer,customOpenings=null,customBase=null,configuredCounts=null,renderer,controls,scene,camera,fitNext=true,dirty=true;
+const cache=new BuildingMaterialCache();let current,handle,timer,customOpenings=null,customBase=null,configuredCounts=null,renderer,controls,scene,camera,fitNext=true,dirty=true,selectionMesh;const batchSelection=new Set();
 function readNumber(id,min,max,integer=false){const n=Number($(id).value);if(!Number.isFinite(n)||$(id).value===''||n<min||n>max||(integer&&!Number.isInteger(n)))throw new Error('Check '+id.replaceAll('-',' '));return n}
 const windowStyles=['fixed','casement','double-casement','triple-casement','traditional-cross','georgian','picture','sliding','arched','bay'];
 const doorStyles=['single','double','french','sliding','garage-sectional','garage-roller','barn'];
@@ -43,7 +44,7 @@ function readGarage(){
  return {count:Number($('garage-count').value),width:readNumber('garage-width',.2,12),height:readNumber('garage-height',.2,6),style:$('garage-style').value};
 }
 function applyGarage(){
- clearTimeout(timer);
+ clearTimeout(timer);timer=null;
  try{
   if($('type').value!=='garage')return;
   const config=readGarage();
@@ -73,7 +74,7 @@ function refreshCounts(recipe,openings){
  $('window-count-floor').value=String(Math.min(floor,recipe.floors-1));fillCounts(openings);
 }
 function applyCounts(){
- clearTimeout(timer);
+ clearTimeout(timer);timer=null;
  try{
   if(!current||!handle)throw new Error('No building selected');
   const floor=Number($('window-count-floor').value),oldOpenings=handle.openings;
@@ -102,6 +103,7 @@ function fillOpeningFields(openings){
  const o=openings.find(item=>item.id===$('opening-select').value);
  const fields=['opening-style','opening-width','opening-height','opening-offset','opening-bottom','opening-wall','opening-floor','apply-opening','apply-position'];
  for(const id of fields)$(id).disabled=!o;
+ $('active-opening-id').textContent=o?.id??'';
  if(!o){$('opening-style').replaceChildren();for(const id of fields.slice(1,5))$(id).value='';return;}
  $('opening-style').replaceChildren(...(o.kind==='window'?windowStyles:doorStyles).map(style=>new Option(style.replaceAll('-',' '),style)));$('opening-style').value=o.style;
  $('opening-width').value=o.width;$('opening-height').value=o.height;$('opening-offset').value=o.offset;$('opening-bottom').value=o.bottom;$('opening-wall').value=o.wall;$('opening-floor').replaceChildren(...Array.from({length:current.floors},(_,i)=>new Option('Storey '+(i+1),String(i))));$('opening-floor').value=String(o.floor);
@@ -111,9 +113,66 @@ function refreshOpeningEditor(openings){
  const previous=$('opening-select').value;$('opening-select').replaceChildren(...openings.map(o=>new Option(o.kind+' · '+o.wall+' · floor '+(o.floor+1)+' · '+o.id,o.id)));
  if(openings.some(o=>o.id===previous))$('opening-select').value=previous;
  $('opening-select').disabled=!openings.length;fillOpeningFields(openings);
+ for(const id of batchSelection)if(!openings.some(o=>o.id===id))batchSelection.delete(id);renderOpeningList(openings);updateSelectionHighlight();
+}
+function visibleOpenings(openings=handle?.openings??[]){
+ const filter=$('opening-filter').value;return openings.filter(o=>filter==='all'||o.kind===filter);
+}
+function renderOpeningList(openings=handle?.openings??[]){
+ $('opening-total').textContent='('+openings.length+')';
+ const root=$('opening-list');root.replaceChildren(...visibleOpenings(openings).map(o=>{
+  const row=document.createElement('div');row.className='opening-list-row';row.classList.toggle('active',o.id===$('opening-select').value);
+  const check=document.createElement('input');check.type='checkbox';check.checked=batchSelection.has(o.id);check.setAttribute('aria-label','Select '+o.id+' for batch edit');
+  check.addEventListener('change',()=>{if(check.checked)batchSelection.add(o.id);else batchSelection.delete(o.id);renderBatchControls();updateSelectionHighlight();});
+  const select=document.createElement('button');select.type='button';select.className='opening-list-select';select.setAttribute('aria-pressed',String(o.id===$('opening-select').value));
+  const title=document.createElement('span');title.className='opening-id';title.textContent=o.id;
+  const subtitle=document.createElement('span');subtitle.className='opening-meta';subtitle.textContent=o.wall+' · storey '+(o.floor+1)+' · '+o.kind;
+  const labels=document.createElement('span');labels.className='opening-labels';labels.append(title,subtitle);
+  const size=document.createElement('span');size.className='opening-dimensions';size.textContent=o.width.toFixed(2)+' × '+o.height.toFixed(2)+' m';
+  select.append(labels,size);select.addEventListener('click',()=>{$('opening-select').value=o.id;fillOpeningFields(openings);renderOpeningList(openings);updateSelectionHighlight();});
+  row.append(check,select);return row;
+ }));
+ if(!root.childElementCount){const note=document.createElement('p');note.className='note';note.textContent='No openings match this filter.';root.append(note);}
+ renderBatchControls();
+}
+function renderBatchControls(){
+ const selected=(handle?.openings??[]).filter(o=>batchSelection.has(o.id));
+ $('batch-selected-count').textContent=selected.length+' selected';const details=$('batch-editor');const previous=details.hidden;details.hidden=!selected.length;if(previous&&selected.length)details.open=true;
+ const style=$('batch-style'),old=style.value;
+ const kinds=new Set(selected.map(o=>o.kind));const options=kinds.size===1?(kinds.has('window')?windowStyles:doorStyles):[];
+ style.replaceChildren(new Option('Unchanged',''),...options.map(s=>new Option(s.replaceAll('-',' '),s)));style.value=options.includes(old)?old:'';
+ style.disabled=kinds.size!==1;$('apply-batch').disabled=!selected.length;
+}
+function optionalNumber(id,min,max){
+ return $(id).value.trim()===''?undefined:readNumber(id,min,max);
+}
+function applyBatch(){
+ clearTimeout(timer);timer=null;
+ try{
+  if(!current||!handle||!batchSelection.size)throw new Error('Select openings to edit.');
+  const width=optionalNumber('batch-width',.2,70),height=optionalNumber('batch-height',.2,6),dx=optionalNumber('batch-offset',-70,70)??0,dy=optionalNumber('batch-bottom',-6,6)??0,style=$('batch-style').value;
+  const next=applyOpeningBatch(current,handle.openings,batchSelection,{width,height,dx,dy,style});
+  const oldBase=customBase,oldOpenings=customOpenings;customBase=next;customOpenings=next.openings;
+  try{renderRecipe(next);$('opening-note').textContent='Custom layout. Batch edits preserve individual opening IDs.';for(const id of ['batch-width','batch-height','batch-offset','batch-bottom','batch-style'])$(id).value='';$('batch-error').textContent='';}catch(e){customBase=oldBase;customOpenings=oldOpenings;throw e;}
+ }catch(e){$('batch-error').textContent=e.message;error.textContent=e.message;}
+}
+function updateSelectionHighlight(){
+ if(!selectionMesh||!current||!handle)return;
+ const active=$('tab-openings').getAttribute('aria-selected')==='true';
+ const selected=handle.openings.filter(o=>batchSelection.size?batchSelection.has(o.id):o.id===$('opening-select').value);
+ selectionMesh.visible=active&&selected.length>0;
+ const pts=[],w=current.width,d=current.depth,h=current.floorHeight??2.7,f=current.foundationHeight??.32;
+ for(const o of selected){
+  const y=f+o.floor*h+o.bottom,offset=o.offset,p=.145;
+  const at=(x,yy)=>o.wall==='front'?new THREE.Vector3(x-w/2,yy,d/2+p):o.wall==='back'?new THREE.Vector3(w/2-x,yy,-d/2-p):o.wall==='left'?new THREE.Vector3(-w/2-p,yy,x-d/2):new THREE.Vector3(w/2+p,yy,d/2-x);
+  const corner=[at(offset,y),at(offset+o.width,y),at(offset+o.width,y+o.height),at(offset,y+o.height)];
+  for(let i=0;i<4;i++)pts.push(corner[i],corner[(i+1)%4]);
+ }
+ selectionMesh.geometry.dispose();selectionMesh.geometry=new THREE.BufferGeometry().setFromPoints(pts);selectionMesh.frustumCulled=false;
+ const badge=$('selection-label');badge.hidden=!selectionMesh.visible;badge.textContent=selected.length===1?selected[0].id+' · '+selected[0].width.toFixed(2)+' × '+selected[0].height.toFixed(2)+' m':selected.length+' openings selected';dirty=true;
 }
 function applyOpening(explicitPosition=false){
- clearTimeout(timer);
+ clearTimeout(timer);timer=null;
  try{
   if(!current||!handle)throw new Error('No building selected');
   const id=$('opening-select').value,opening=handle.openings.find(o=>o.id===id);if(!opening)throw new Error('Select an opening');
@@ -185,7 +244,8 @@ function renderRecipe(recipe,updateEditor=true){
  error.textContent='';
  try{sessionStorage.setItem('ytra-building-session',JSON.stringify({recipe,automatic:customOpenings===null,custom:customBase!==null,windowStyle:$('window-style').value,doorStyle:$('door-style').value}));}catch{}
 }
-function queue(){clearTimeout(timer);timer=setTimeout(()=>{try{renderRecipe(recipeFromControls());$('garage-error').textContent=''}catch(e){error.textContent=e.message;if($('type').value==='garage')$('garage-error').textContent=e.message;}},110)}
+function flushControls(){clearTimeout(timer);timer=null;try{renderRecipe(recipeFromControls());$('garage-error').textContent='';return true;}catch(e){error.textContent=e.message;if($('type').value==='garage')$('garage-error').textContent=e.message;return false;}}
+function queue(){clearTimeout(timer);timer=null;timer=setTimeout(flushControls,110)}
 function syncGutterColor(color='#efede7'){
  $('gutter-color').value=color;const hex=$('gutter-color').value;
  $('gutter-preset').value=[...$('gutter-preset').options].some(o=>o.value===hex)?hex:'custom';
@@ -201,13 +261,13 @@ function syncControls(r){
  customBase=r;customOpenings=r.openings??null;configuredCounts=r.windowCounts??null;$('opening-note').textContent=customOpenings?'Custom JSON layout. Openings retain their relative placement when resizing.':'Automatic layout.';
 }
 function applyJSON(){
- clearTimeout(timer);
+ clearTimeout(timer);timer=null;
  let r;try{r=JSON.parse(editor.value);}catch{error.textContent='Invalid JSON. Check punctuation and try again.';return;}
  try{renderRecipe(r);syncControls(r);try{sessionStorage.setItem('ytra-building-session',JSON.stringify({recipe:r,automatic:customOpenings===null,custom:customBase!==null,windowStyle:$('window-style').value,doorStyle:$('door-style').value}));}catch{}}catch(e){error.textContent=e.message;}
 }
 function download(name,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 function reset(){
- syncGutterColor();activateInspector($('tab-building'));$('view-angle').value='perspective';customOpenings=null;customBase=null;configuredCounts=null;$('type').value='house';syncGarageControls({type:'house'});$('width').value=10;$('depth').value=8;$('floors').value='1';$('floor-height').value=2.7;$('foundation-height').value=.32;$('entrance-access').value='auto';$('roof-type').value='gable';$('pitch').value=32;$('pitch').disabled=false;$('roof-rotation').value='0';updateRoofDirection();$('condition').value=95;$('seed').value=42;$('window-style').value='double-casement';$('door-style').value='single';
+ batchSelection.clear();syncGutterColor();activateInspector($('tab-building'));$('view-angle').value='perspective';customOpenings=null;customBase=null;configuredCounts=null;$('type').value='house';syncGarageControls({type:'house'});$('width').value=10;$('depth').value=8;$('floors').value='1';$('floor-height').value=2.7;$('foundation-height').value=.32;$('entrance-access').value='auto';$('roof-type').value='gable';$('pitch').value=32;$('pitch').disabled=false;$('roof-rotation').value='0';updateRoofDirection();$('condition').value=95;$('seed').value=42;$('window-style').value='double-casement';$('door-style').value='single';
  for(let i=0;i<categories.length;i++){const c=categories[i];delete imported[c];selected[c]=defaults[i];$(c+'-preset').value=defaults[i];$(c+'-color').value=getMaterialPreset(defaults[i]).baseColor;palettes[c].setPreset(selected[c]);}
  $('opening-note').textContent='Automatic layout. Use JSON for exact positions and sizes.';fitNext=true;queue();
 }
@@ -216,18 +276,21 @@ try{
  scene=new THREE.Scene();scene.background=new THREE.Color(0xd0dedb);scene.fog=new THREE.Fog(0xd0dedb,65,125);camera=new THREE.PerspectiveCamera(42,1,.04,180);controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.addEventListener('change',()=>{dirty=true});controls.maxPolarAngle=Math.PI*.49;controls.minDistance=2;
  scene.add(new THREE.HemisphereLight(0xebf6ff,0x899083,2.4));const sun=new THREE.DirectionalLight(0xffe6c8,3.0);sun.position.set(-16,25,18);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-25,right:25,top:25,bottom:-25,near:1,far:90});sun.shadow.normalBias=.04;scene.add(sun);
  const ground=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshStandardMaterial({color:0x9ba991,roughness:.98}));ground.rotation.x=-Math.PI/2;ground.position.y=-.018;ground.receiveShadow=true;scene.add(ground);
- const grid=new THREE.GridHelper(120,120,0x879681,0x879681);grid.material.opacity=.13;grid.material.transparent=true;grid.position.y=-.009;scene.add(grid);
+ const grid=new THREE.GridHelper(120,120,0x879681,0x879681);grid.material.opacity=.13;grid.material.transparent=true;grid.position.y=-.009;scene.add(grid);selectionMesh=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xA0CAFF,depthTest:true}));selectionMesh.visible=false;scene.add(selectionMesh);
  const resize=()=>{const {width,height}=viewport.getBoundingClientRect();renderer.setSize(width,height,false);camera.aspect=width/Math.max(1,height);camera.updateProjectionMatrix();dirty=true};new ResizeObserver(resize).observe(viewport);resize();
  for(const id of ['width','depth','floors','floor-height','foundation-height','entrance-access','quality','pitch','roof-rotation','window-style','door-style'])$(id).addEventListener('input',queue);
  $('gutter-preset').addEventListener('change',()=>{if($('gutter-preset').value!=='custom'){syncGutterColor($('gutter-preset').value);queue()}});
  $('gutter-color').addEventListener('input',()=>{syncGutterColor($('gutter-color').value);queue()});
  for(const id of ['condition','seed'])$(id).addEventListener('input',()=>{for(const c of categories)if(imported[c])imported[c]={...imported[c],...(id==='condition'?{condition:Number($('condition').value)/100}:{seed:Number($('seed').value)})};queue()});
- $('type').addEventListener('change',()=>{customOpenings=null;customBase=null;configuredCounts=null;syncGarageControls({type:$('type').value});$('door-style').value=$('type').value==='garage'?'garage-sectional':'single';fitNext=true;queue()});$('roof-type').addEventListener('change',()=>{$('pitch').disabled=$('roof-type').value==='flat';updateRoofDirection();queue()});
- $('auto-openings').addEventListener('click',()=>{customOpenings=null;customBase=null;$('opening-note').textContent='Automatic layout.';queue()});$('window-count-floor').addEventListener('change',()=>fillCounts(handle?.openings??[]));$('apply-counts').addEventListener('click',applyCounts);$('opening-select').addEventListener('change',()=>{fillOpeningFields(handle?.openings??[]);$('opening-error').textContent=''});$('apply-opening').addEventListener('click',()=>applyOpening(handle?.openings.find(o=>o.id===$('opening-select').value)?.kind==='window'));$('apply-position').addEventListener('click',()=>applyOpening(true));
+ $('type').addEventListener('change',()=>{batchSelection.clear();customOpenings=null;customBase=null;configuredCounts=null;syncGarageControls({type:$('type').value});$('door-style').value=$('type').value==='garage'?'garage-sectional':'single';fitNext=true;queue()});$('roof-type').addEventListener('change',()=>{$('pitch').disabled=$('roof-type').value==='flat';updateRoofDirection();queue()});
+ $('auto-openings').addEventListener('click',()=>{customOpenings=null;customBase=null;$('opening-note').textContent='Automatic layout.';queue()});$('window-count-floor').addEventListener('change',()=>fillCounts(handle?.openings??[]));$('apply-counts').addEventListener('click',applyCounts);$('opening-select').addEventListener('change',()=>{fillOpeningFields(handle?.openings??[]);$('opening-error').textContent='';renderOpeningList();updateSelectionHighlight()});$('apply-opening').addEventListener('click',()=>applyOpening(handle?.openings.find(o=>o.id===$('opening-select').value)?.kind==='window'));$('apply-position').addEventListener('click',()=>applyOpening(true));
  for(const id of ['opening-width','opening-height','opening-style'])$(id).addEventListener('change',()=>{if(handle?.openings.find(o=>o.id===$('opening-select').value)?.kind==='door')applyOpening(false)});
  $('garage-size').addEventListener('change',()=>{const size=garageSizes[$('garage-size').value];if(size){$('garage-width').value=size[0];$('garage-height').value=size[1];applyGarage()}});
  for(const id of ['garage-width','garage-height'])$(id).addEventListener('change',()=>{$('garage-size').value=Object.keys(garageSizes).find(key=>garageSizes[key][0]===Number($('garage-width').value)&&garageSizes[key][1]===Number($('garage-height').value))??'custom';applyGarage()});
  for(const id of ['garage-count','garage-style'])$(id).addEventListener('change',applyGarage);$('fit').addEventListener('click',fit);$('view-angle').addEventListener('change',fit);$('reset').addEventListener('click',reset);$('mobile-reset').addEventListener('click',reset);$('apply-json').addEventListener('click',applyJSON);
+ $('opening-filter').addEventListener('change',()=>renderOpeningList());$('select-openings').addEventListener('click',()=>{for(const o of visibleOpenings())batchSelection.add(o.id);renderOpeningList();updateSelectionHighlight()});$('clear-openings').addEventListener('click',()=>{batchSelection.clear();renderOpeningList();updateSelectionHighlight()});$('apply-batch').addEventListener('click',applyBatch);
+ $('toolbar-export').addEventListener('click',()=>{if(timer&&!flushControls())return;if(current&&!error.textContent)download('ytra-building.json',JSON.stringify(current,null,2),'application/json')});
+ const updateValidation=()=>{const badge=$('validation-status');badge.classList.toggle('invalid',!!error.textContent);badge.textContent=error.textContent?'Validation error':handle?'Valid · '+handle.openings.length+' openings':'Starting…';};new MutationObserver(updateValidation).observe(error,{childList:true,characterData:true,subtree:true});new MutationObserver(updateValidation).observe(status,{childList:true,characterData:true,subtree:true});
  $('copy-json').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(editor.value);$('copy-json').textContent='Copied';setTimeout(()=>$('copy-json').textContent='Copy JSON',1200)}catch{editor.select();error.textContent='Select and copy the JSON manually.'}});
  $('download-json').addEventListener('click',()=>download('ytra-building.json',editor.value,'application/json'));
  let initialRecipe=null;
@@ -245,5 +308,5 @@ try{
   }
  }catch{}
  updateRoofDirection();renderRecipe(initialRecipe??recipeFromControls());renderer.setAnimationLoop(()=>{const moved=controls.update();if(dirty||moved){renderer.render(scene,camera);dirty=false}});
- window.addEventListener('pagehide',()=>{clearTimeout(timer);renderer.setAnimationLoop(null);controls.dispose();handle?.dispose();ground.geometry.dispose();ground.material.dispose();grid.geometry.dispose();grid.material.dispose();renderer.dispose()},{once:true});
+ window.addEventListener('pagehide',()=>{clearTimeout(timer);timer=null;renderer.setAnimationLoop(null);controls.dispose();handle?.dispose();selectionMesh?.geometry.dispose();selectionMesh?.material.dispose();ground.geometry.dispose();ground.material.dispose();grid.geometry.dispose();grid.material.dispose();renderer.dispose()},{once:true});
 }catch(e){status.textContent='Unable to start 3D preview: '+e.message;console.error(e);}
