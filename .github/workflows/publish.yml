@@ -79,7 +79,7 @@ jobs:
           set -euo pipefail
           npm --version
           (cd release && sha256sum -c SHA256SUMS)
-          archive="release/hampusandersson01-ytra-$VERSION.tgz"
+          archive="$PWD/release/hampusandersson01-ytra-$VERSION.tgz"
           test -f "$archive"
           # The verified tarball is published without rebuilding or invoking lifecycle scripts.
           npm publish "$archive" --ignore-scripts --access public --tag latest
