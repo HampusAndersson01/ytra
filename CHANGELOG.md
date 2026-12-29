@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Individual window and door groups, stable blueprint IDs and raycast-to-opening lookup.
+
 ## 0.1.0 — 2026-12-29
 
 - First npm registry release under the MIT license.

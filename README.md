@@ -85,6 +85,26 @@ For precise placement, specify an `openings` array with each opening's wall, sto
 
 For live editors, `resizeOpeningLayout(previousRecipe, nextRecipe)` preserves opening sizes, IDs and relative positioning when building dimensions change. Reuse a `BuildingMaterialCache` when regenerating and dispose the previous model after creating its replacement, so unchanged GPU textures are retained. The validator rejects invalid dimensions and overlapping or out-of-bounds openings. Use `isBuildingRecipe` before accepting untrusted JSON.
 
+### Select individual openings
+
+Each opening is a Three.js group named after its unique blueprint ID. Its glass, frame, trim, door leaf and other components keep their own mesh roles while sharing the opening ID. Use a standard Three.js raycaster and resolve its closest intersection:
+
+```ts
+import { Raycaster } from "three";
+
+const raycaster = new Raycaster();
+raycaster.setFromCamera(pointerNdc, camera);
+const hit = raycaster.intersectObject(building.group, true)[0];
+const selected = hit && building.resolveOpening(hit.object);
+
+if (selected) {
+  console.log(selected.recipe.id, selected.recipe.kind, selected.recipe.wall);
+  // selected.group contains the whole opening, with its pivot at the opening center.
+}
+```
+
+Look up an opening directly with `building.openingObjects.get(id)`. IDs are scoped to a single building. The helper returns `undefined` for walls, roof, unrelated objects or disposed buildings. To move or resize an opening, update its blueprint by ID and regenerate the building, so the wall hole, frame and attached details stay in sync. Pointer events, highlighting and editing controls belong to the host application.
+
 ## Procedural materials
 
 Generate and use materials independently of any building:

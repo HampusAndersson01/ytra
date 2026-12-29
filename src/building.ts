@@ -1,5 +1,5 @@
 import { Group, Mesh, BoxGeometry, PlaneGeometry, BufferGeometry, Float32BufferAttribute, MeshStandardMaterial, DoubleSide, Shape, ExtrudeGeometry, TubeGeometry, CurvePath, LineCurve3, QuadraticBezierCurve3, Vector3, CylinderGeometry } from 'three';
-import type { Material } from 'three';
+import type { Material, Object3D } from 'three';
 import { isBuildingRecipe, resolveMaterialRecipe } from './recipe.js';
 import type { BuildingRecipeV1, OpeningRecipe, Wall, MaterialRecipe } from './recipe.js';
 import { generateMaterialMaps, createMaterialSurfaceSampler } from './materials.js';
@@ -8,7 +8,16 @@ import type { PbrMaterialHandle } from './three-material.js';
 import { getMaterialPreset } from './presets.js';
 
 export interface BuildingOptions { readonly resolution?:number; readonly anisotropy?:number; readonly materialCache?:BuildingMaterialCache }
-export interface BuildingHandle { readonly group:Group; readonly openings:readonly OpeningRecipe[]; dispose():void }
+export interface OpeningObject { readonly recipe:OpeningRecipe; readonly group:Group }
+export interface BuildingHandle {
+ readonly group:Group;
+ readonly openings:readonly OpeningRecipe[];
+ /** Individual window and door groups indexed by blueprint ID (unique within this building). */
+ readonly openingObjects:ReadonlyMap<string,OpeningObject>;
+ /** Resolve a raycast intersection's object, including any component of a window or door. */
+ resolveOpening(object:Object3D):OpeningObject|undefined;
+ dispose():void;
+}
 interface CacheEntry { handle:PbrMaterialHandle; refs:number }
 /** Share immutable materials across simultaneous building handles; entries release at zero references. */
 export class BuildingMaterialCache {
@@ -175,6 +184,17 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
  const rotation=(recipe.roof.rotationDegrees??0)*Math.PI/180,rotated=(recipe.roof.rotationDegrees??0)%180===90;
  const roofWidth=rotated?d:w,roofDepth=rotated?w:d;
  const openings=recipe.openings??defaultBuildingOpenings(recipe);
+ const openingObjects=new Map<string,OpeningObject>();
+ const openingGroups=new WeakMap<Object3D,OpeningObject>();
+ const resolveOpening=(object:Object3D):OpeningObject|undefined=>{
+  if(disposed)return undefined;
+  let found:OpeningObject|undefined;
+  for(let current:Object3D|null=object;current;current=current.parent){
+   if(current===group)return found;
+   found??=openingGroups.get(current);
+  }
+  return undefined;
+ };
  const roofGroup=new Group();roofGroup.name='roof';roofGroup.rotation.y=rotation;group.add(roofGroup);
  const roofExtra=(wall:Wall,offset:number)=>{
   const x=wall==='front'?offset:wall==='back'?-offset:wall==='left'?-w/2:w/2;
@@ -185,7 +205,7 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
  const metal=new MeshStandardMaterial({color:0x343b3e,roughness:.52,metalness:.18});
  const dark=new MeshStandardMaterial({color:0x222522,roughness:.95}); const edge=new MeshStandardMaterial({color:0x5f554a,roughness:.8});
  let disposed=false;
- const dispose=()=>{if(disposed)return;disposed=true;for(const g of geometries)g.dispose();for(const release of releases)release();metal.dispose();dark.dispose();edge.dispose();group.clear();};
+ const dispose=()=>{if(disposed)return;disposed=true;for(const g of geometries)g.dispose();for(const release of releases)release();metal.dispose();dark.dispose();edge.dispose();openingObjects.clear();group.clear();};
  const mat=(id:string|undefined,preset:string,color?:string,condition?:number):Material=>{
   const overrides={...(color?{baseColor:color}:{}),...(condition===undefined?{}:{condition})};
   const m=id?resolveMaterialRecipe(recipe,id,overrides):getMaterialPreset(preset,{condition:condition??recipe.condition??1,seed:recipe.seed,...overrides});
@@ -224,11 +244,16 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
     }
     for(const o of wo){
       const x=o.offset+o.width/2-len/2,y=foundationHeight+o.floor*h+o.bottom+o.height/2,ow=o.width,oh=o.height;
+      const openingGroup=new Group();openingGroup.name=o.id;
+      Object.assign(openingGroup.userData,{role:'opening',openingId:o.id,openingKind:o.kind,wall:o.wall,floor:o.floor});
+      facade.add(openingGroup);
+      const entry:OpeningObject={recipe:o,group:openingGroup};
+      openingObjects.set(o.id,entry);openingGroups.set(openingGroup,entry);
       const frame=mat(o.frameMaterial??recipe.surfaces?.trim,'window-white-wood',o.frameColor,o.condition);
       const trim=mat(o.trimMaterial??recipe.surfaces?.trim,'window-white-wood',o.trimColor,o.condition);
       const glass=()=>mat(o.glassMaterial,'glass-neutral',o.glassColor,o.condition);
       const border=Math.min(.055,ow*.11,oh*.11),trimWidth=Math.min(.095,ow*.12,oh*.12);
-      const rail=(m:Material,xx:number,yy:number,ww:number,hh:number,zz=.025,depth=.065,role='frame')=>block(facade,m,xx,yy,zz,ww,hh,depth,role);
+      const rail=(m:Material,xx:number,yy:number,ww:number,hh:number,zz=.025,depth=.065,role='frame')=>block(openingGroup,m,xx,yy,zz,ww,hh,depth,role);
       // A butt-jointed rectangular frame: no equal-depth overlapping rails.
       const rectangle=(m:Material,xx:number,yy:number,ww:number,hh:number,b:number,zz:number,depth:number,role:string)=>{
        for(const side of [-1,1]){
@@ -236,7 +261,7 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
         rail(m,xx,yy+side*(hh/2-b/2),ww-2*b,b,zz,depth,role);
        }
       };
-      block(facade,dark,x,y,-.15,ow,oh,.06,'recess');
+      block(openingGroup,dark,x,y,-.15,ow,oh,.06,'recess');
       for(const side of [-1,1])rail(trim,x+side*(ow/2+trimWidth/2),y+(o.kind==='door'?trimWidth/2:0),trimWidth,oh+trimWidth*(o.kind==='door'?1:2),.035,.075,'casing');
       rail(trim,x,y+oh/2+trimWidth/2,ow,trimWidth,.035,.075,'casing');
       rectangle(frame,x,y,ow,oh,border,-.020,.10,'frame');
@@ -257,7 +282,7 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
         for(let col=0;col<columns;col++){
          const cx=x-iw/2+paneW/2+col*(paneW+mullion),sash=o.style==='picture'||o.style==='fixed'?0:Math.min(.045,paneW*.14,paneH*.14);
          if(sash>0)rectangle(frame,cx,cy,paneW,paneH,sash,-.038,.052,'sash');
-         plane(facade,glass(),cx,cy,-.070,paneW-2*sash,paneH-2*sash,'glass');
+         plane(openingGroup,glass(),cx,cy,-.070,paneW-2*sash,paneH-2*sash,'glass');
          if(col<columns-1)rail(frame,cx+paneW/2+mullion/2,cy,mullion,paneH,-.027,.085,'mullion');
         }
         if(row<rows-1)rail(frame,x,bottom+paneH+mullion/2,iw,mullion,-.027,.085,'mullion');
@@ -265,8 +290,8 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
        }
       }else{
        const leaf=mat(o.leafMaterial,o.style.startsWith('garage')?'door-powder-coated':'door-painted-green',o.leafColor,o.condition);
-       block(facade,leaf,x,y,-.035,ow-2*border,oh-2*border,.07,'door');
-       if(o.style==='french'){plane(facade,glass(),x,y+oh*.06,.015,ow-4*border,oh*.67,'glass');rail(frame,x,y+oh*.06,border,oh*.67,.035,.05);}
+       block(openingGroup,leaf,x,y,-.035,ow-2*border,oh-2*border,.07,'door');
+       if(o.style==='french'){plane(openingGroup,glass(),x,y+oh*.06,.015,ow-4*border,oh*.67,'glass');rail(frame,x,y+oh*.06,border,oh*.67,.035,.05);}
        if(o.style==='double'||o.style==='barn'||o.style==='sliding')rail(frame,x,y,border*.55,oh-2*border,.032,.04);
        if(o.style==='garage-sectional'||o.style==='garage-roller'){
         const rows=o.style==='garage-sectional'?5:15;for(let i=1;i<rows;i++)rail(dark,x,y-oh/2+oh*i/rows,ow-2*border,.012,.008,.012,'door-seam');
@@ -276,9 +301,9 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
          for(const dy of [-oh*.24,oh*.19]){rectangle(dark,x,y+dy,pw,ph,b,.003,.008,'door-panel-reveal');rail(leaf,x,y+dy,pw-2*b,ph-2*b,.008,.016,'door-panel');}
         }
         const hx=x+ow*.30,hy=y-oh*.06;
-        const rosette=mesh(facade,new CylinderGeometry(.027,.027,.014,16),metal,hx,hy,.018,'handle-rosette');rosette.rotation.x=Math.PI/2;
-        const stalk=mesh(facade,new CylinderGeometry(.012,.012,.048,12),metal,hx,hy,.046,'handle');stalk.rotation.x=Math.PI/2;
-        const lever=mesh(facade,new CylinderGeometry(.013,.013,Math.min(.115,ow*.22),14),metal,hx-.045,hy,.068,'handle');lever.rotation.z=Math.PI/2;
+        const rosette=mesh(openingGroup,new CylinderGeometry(.027,.027,.014,16),metal,hx,hy,.018,'handle-rosette');rosette.rotation.x=Math.PI/2;
+        const stalk=mesh(openingGroup,new CylinderGeometry(.012,.012,.048,12),metal,hx,hy,.046,'handle');stalk.rotation.x=Math.PI/2;
+        const lever=mesh(openingGroup,new CylinderGeometry(.013,.013,Math.min(.115,ow*.22),14),metal,hx-.045,hy,.068,'handle');lever.rotation.z=Math.PI/2;
        }
        const entryHeight=foundationHeight+o.floor*h+o.bottom;
        if(entryHeight>.025)rail(trim,x,entryHeight-.02,ow+.12,.04,.08,.24,'threshold');
@@ -293,7 +318,7 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
             const top=i===n-1,depth=top?landing:tread,height=riser*(i+1);
             // Adjacent solid treads avoid overlapping coplanar faces.
             const z=.03+(top?0:landing+tread*(n-i-2))+depth/2;
-            block(facade,foundation,x,height/2,z,stepWidth,height,depth,'entry-step');
+            block(openingGroup,foundation,x,height/2,z,stepWidth,height,depth,'entry-step');
           }
         }else if(access==='ramp'){
           const width=ow+.28,depth=Math.max(.55,entryHeight*6),left=x-width/2,right=x+width/2,z0=.03,z1=depth+.03;
@@ -301,9 +326,15 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
           const geo=new BufferGeometry();geo.setAttribute('position',new Float32BufferAttribute(vertices,3));
           geo.setIndex([0,2,1,0,3,2,3,4,5,3,5,2,0,4,3,1,2,5,0,1,5,0,5,4]);
           const uvs=[];for(let i=0;i<vertices.length;i+=3)uvs.push(vertices[i]!-left,vertices[i+2]!-z0);
-          geo.setAttribute('uv',new Float32BufferAttribute(uvs,2));geo.computeVertexNormals();mesh(facade,geo,foundation,0,0,0,'entry-ramp');
+          geo.setAttribute('uv',new Float32BufferAttribute(uvs,2));geo.computeVertexNormals();mesh(openingGroup,geo,foundation,0,0,0,'entry-ramp');
         }
        }
+      }
+      // Center the group's pivot on the opening without altering the existing geometry.
+      openingGroup.position.set(x,y,0);
+      for(const child of openingGroup.children){
+       child.position.x-=x;child.position.y-=y;
+       Object.assign(child.userData,{openingId:o.id,openingKind:o.kind,wall:o.wall,floor:o.floor});
       }
     }
    }
@@ -417,6 +448,6 @@ export function createBuilding(recipe:BuildingRecipeV1,options:BuildingOptions={
     }
     addDrainage(1,run/2+t*Math.cos(angle)+.078*Math.sin(angle),centerY-slope/2*Math.sin(angle)-.025);
   }
-  return {group,openings,dispose};
+  return {group,openings,openingObjects,resolveOpening,dispose};
  }catch(error){dispose();throw error;}
 }
