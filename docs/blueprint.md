@@ -90,7 +90,7 @@ When an editor changes an existing building's dimensions, call
 `resizeOpeningLayout(previousRecipe, nextRecipe)` and assign its result to
 `nextRecipe.openings`. The library preserves opening widths, heights, styles,
 IDs and materials. Free gaps between openings scale with the wall, and a
-centered entrance or centered group of garage ports stays centered. Exact JSON
+centered entrance or centered group of garage ports stays centered. Shaped façades reserve their fixed 0.10 m edge clearance on both sides when resizing, and impossible fits still fail transactionally. Exact JSON
 offsets are honored at the original size; relative positions adapt on resize.
 Openings on removed storeys disappear, and new storeys receive default windows
 unless the original layout was explicitly empty. If a changed outline removes a façade containing an opening, the helper throws; explicitly move/remove that opening or regenerate the layout rather than losing it silently. Impossible fits throw rather

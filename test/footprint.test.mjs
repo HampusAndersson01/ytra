@@ -109,3 +109,29 @@ test('automatic garage and shed fixed windows never overlap wing or front garage
  const centered=defaultBuildingOpenings({...smallWing,garageDoors:{...smallWing.garageDoors,count:0}}).find(o=>o.wall==='wing-front'&&o.kind==='window');
  assert.equal(centered.offset,1.6);
 });
+
+test('resizing shaped facade openings preserves mandatory inset clearance and legal exact fits',()=>{
+ const r={...base,footprint:{type:'u',notchWidth:4,notchDepth:4},openings:[
+  {id:'left-edge',kind:'window',style:'fixed',wall:'courtyard-back',floor:0,offset:.10,bottom:.4,width:1.2,height:1},
+  {id:'right-edge',kind:'window',style:'fixed',wall:'courtyard-back',floor:0,offset:2.7,bottom:.4,width:1.2,height:1}
+ ]};
+ assert.ok(isBuildingRecipe(r));
+ for(const notchWidth of [3.9,3,2.6,4.2]){
+  const n={...r,footprint:{...r.footprint,notchWidth}},opened=resizeOpeningLayout(r,n);
+  assert.ok(isBuildingRecipe({...n,openings:opened}));near(opened[0].offset,.10);near(opened[1].offset+opened[1].width,notchWidth-.10);
+  assert.deepEqual(opened.map(o=>[o.id,o.width]),r.openings.map(o=>[o.id,o.width]));
+ }
+ assert.throws(()=>resizeOpeningLayout(r,{...r,footprint:{...r.footprint,notchWidth:2.59}}),/fit/i);
+ const rect={...base,openings:[{...r.openings[0],wall:'front',offset:0}]};
+ const shaped={...rect,footprint:r.footprint};
+ near(resizeOpeningLayout(rect,shaped)[0].offset,.10);
+ const centered={...r,openings:[{id:'door',kind:'door',style:'single',wall:'courtyard-back',floor:0,offset:1.5,bottom:0,width:1,height:2}]};
+ near(resizeOpeningLayout(centered,{...centered,footprint:{...r.footprint,notchWidth:3.9}})[0].offset,1.45);
+ const mixed={...r,openings:[{...r.openings[0],width:1.1},{...centered.openings[0]},{...r.openings[1],width:1.2}]};
+ for(const notchWidth of [3.8,4.4]){
+  const n={...mixed,footprint:{...mixed.footprint,notchWidth}},opened=resizeOpeningLayout(mixed,n);
+  assert.ok(isBuildingRecipe({...n,openings:opened}));
+  near(opened[0].offset,.10);near(opened[1].offset+opened[1].width/2,notchWidth/2);near(opened[2].offset+opened[2].width,notchWidth-.10);
+  assert.deepEqual(opened.map(o=>[o.id,o.width]),mixed.openings.map(o=>[o.id,o.width]));
+ }
+});

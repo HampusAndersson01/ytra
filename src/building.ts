@@ -152,8 +152,9 @@ export function resizeOpeningLayout(previous:BuildingRecipeV1,next:BuildingRecip
  const result=original.filter(o=>o.floor<next.floors).map(o=>({...o}));
  type Cluster={start:number;end:number;indices:number[]};
  const eps=1e-8;
- function resizeAxis(indices:number[],axis:'offset'|'bottom',size:'width'|'height',oldLength:number,newLength:number,anchorDoors:boolean){
-  if(Math.abs(oldLength-newLength)<eps||!indices.length)return;
+ function resizeAxis(indices:number[],axis:'offset'|'bottom',size:'width'|'height',oldLength:number,newLength:number,anchorDoors:boolean,oldInset=0,newInset=0){
+  if((Math.abs(oldLength-newLength)<eps&&Math.abs(oldInset-newInset)<eps)||!indices.length)return;
+  const oldStart=oldInset,oldEnd=oldLength-oldInset,newStart=newInset,newEnd=newLength-newInset;
   const clusters:Cluster[]=[];
   const centeredDoors=anchorDoors?indices.filter(i=>result[i]!.kind==='door'):[];
   let anchorStart=Infinity,anchorEnd=-Infinity;
@@ -182,19 +183,20 @@ export function resizeOpeningLayout(previous:BuildingRecipeV1,next:BuildingRecip
   }
   if(anchor){
    const delta=(newLength-oldLength)/2,start=anchor.start+delta,end=anchor.end+delta;
-   if(start<-eps||end>newLength+eps)throw fitError();
-   place(clusters.filter(c=>c!==anchor&&c.end<=anchor.start+eps),0,anchor.start,0,start);
+   if(start<newStart-eps||end>newEnd+eps)throw fitError();
+   place(clusters.filter(c=>c!==anchor&&c.end<=anchor.start+eps),oldStart,anchor.start,newStart,start);
    place([anchor],anchor.start,anchor.end,start,end);
-   place(clusters.filter(c=>c!==anchor&&c.start>=anchor.end-eps),anchor.end,oldLength,end,newLength);
-  }else place(clusters,0,oldLength,0,newLength);
+   place(clusters.filter(c=>c!==anchor&&c.start>=anchor.end-eps),anchor.end,oldEnd,end,newEnd);
+  }else place(clusters,oldStart,oldEnd,newStart,newEnd);
  }
+ const oldInset=previous.footprint&&previous.footprint.type!=='rectangle' ? .10 : 0,newInset=next.footprint&&next.footprint.type!=='rectangle' ? .10 : 0;
  const oldFacades=new Map(listBuildingFacades(previous).map(f=>[f.id,f]));
  const newFacades=new Map(listBuildingFacades(next).map(f=>[f.id,f]));
  if(result.some(o=>!newFacades.has(o.wall)))throw new RangeError('The next footprint removes a facade with openings. Remove or move those openings before changing its type.');
  for(const [wall,facade] of newFacades)for(let floor=0;floor<Math.min(previous.floors,next.floors);floor++){
   const indices=result.flatMap((o,i)=>o.wall===wall&&o.floor===floor?[i]:[]);
   if(!oldFacades.has(wall)||!indices.length)continue;
-  resizeAxis(indices,'offset','width',oldFacades.get(wall)!.length,facade.length,true);
+  resizeAxis(indices,'offset','width',oldFacades.get(wall)!.length,facade.length,true,oldInset,newInset);
   resizeAxis(indices,'bottom','height',previous.floorHeight??2.7,next.floorHeight??2.7,false);
  }
  // New storeys receive default windows; an explicitly empty layout stays empty.
