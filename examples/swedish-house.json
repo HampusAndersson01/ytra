@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "type": "house",
+  "seed": 42,
+  "width": 12,
+  "depth": 8,
+  "floors": 2,
+  "roof": { "type": "gable", "pitchDegrees": 35 }
+}

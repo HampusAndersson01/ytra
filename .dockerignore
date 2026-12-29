@@ -1,0 +1,9 @@
+node_modules
+dist
+.git
+.github
+test
+browser-test
+test-results
+playwright-report
+*.zip

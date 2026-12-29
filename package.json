@@ -1,0 +1,63 @@
+{
+  "name": "ytra",
+  "version": "0.1.0-alpha.0",
+  "description": "Procedural architecture for the web.",
+  "private": false,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "check": "npm run typecheck && npm test",
+    "gallery": "npm run build && node examples/serve-gallery.mjs",
+    "test:browser": "npm run build && playwright test",
+    "prepack": "npm run build",
+    "test:package": "node scripts/smoke-package.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HampusAndersson01/ytra.git"
+  },
+  "keywords": [
+    "procedural-generation",
+    "architecture",
+    "threejs",
+    "buildings",
+    "3d",
+    "pbr"
+  ],
+  "peerDependencies": {
+    "three": ">=0.188.0 <0.189.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/three": "0.188.0",
+    "three": "0.188.0",
+    "typescript": "5.9.3"
+  },
+  "homepage": "https://ytra.nmless.xyz/",
+  "bugs": {
+    "url": "https://github.com/HampusAndersson01/ytra/issues"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public",
+    "tag": "next",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "author": "Hampus Andersson"
+}
