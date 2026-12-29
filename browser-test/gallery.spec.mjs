@@ -23,3 +23,23 @@ test('material workbench tabs, texture map preview and physical parameters remai
  await page.locator('#preview-shape').selectOption('sphere');await expect(status).toHaveAttribute('data-preview-shape','sphere');
  await page.screenshot({path:'test-results/stitch-materials.png',fullPage:true});
 });
+
+test('header navigation stays in place when switching workspaces',async({page})=>{
+ for(const width of [1920,768,390]){
+  await page.setViewportSize({width,height:width===390?844:1080});
+  await page.goto('/');
+  const links=page.locator('.app-nav a');
+  const layout=()=>page.locator('.wordmark, .app-nav a').evaluateAll(nodes=>nodes.filter(n=>getComputedStyle(n).display!=='none').map(n=>({label:n.textContent, x:n.getBoundingClientRect().x,width:n.getBoundingClientRect().width})));
+  await expect(page.locator('.app-header h1')).toHaveCount(0);
+  await expect(links.first()).toHaveAttribute('aria-current','page');
+  const before=await layout();
+  const logoOffset=await page.locator('.wordmark').evaluate(logo=>{ const a=logo.getBoundingClientRect(),b=logo.closest('header').getBoundingClientRect();return (a.top+a.height/2)-(b.top+b.height/2) });
+  expect(logoOffset).toBeGreaterThan(-4);expect(logoOffset).toBeLessThan(-1);
+  await page.getByRole('link',{name:'Material generator'}).click();
+  await expect(page.locator('.app-header h1')).toHaveCount(0);
+  await expect(links.nth(1)).toHaveAttribute('aria-current','page');
+  expect(await layout()).toEqual(before);
+  await expect(page.locator('.app-header')).toBeVisible();
+  expect(await page.locator('.app-header').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+ }
+});
